@@ -68,6 +68,7 @@ internal fun Application.gameServer(games: GameServer = GameServer(), apple: App
     routing {
         accountRoutes(games.accounts)
         statsFmRoutes(games.accounts)
+        statsFmConnectRoutes(games.accounts)
         staticResources("/", "web")
         get("/.well-known/assetlinks.json") {
             call.respondText(

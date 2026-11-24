@@ -112,8 +112,16 @@ internal class Accounts(
     @Synchronized
     fun login(user: SpotifyUser): AccountProfile {
         val id = hash(user.id)
+        return externalSession(id, user.name, user.imageUrl)
+    }
+
+    @Synchronized
+    fun loginVerifiedStatsFm(user: StatsFmIdentity): AccountProfile =
+        externalSession("statsfm-" + hash(user.id), user.name, null, user.id)
+
+    private fun externalSession(id: String, name: String, imageUrl: String?, verifiedSource: String? = null): AccountProfile {
         val old = entries()[id]
-        val profile = AccountProfile(user.name, user.imageUrl, old?.profile?.stats ?: GameStats(), accountId = id)
+        val profile = AccountProfile(name, imageUrl, old?.profile?.stats ?: GameStats(), accountId = id, verifiedStatsFmSource = verifiedSource)
         return issue(id, Entry(profile, old?.sessions.orEmpty(), old?.matches.orEmpty()))
     }
 

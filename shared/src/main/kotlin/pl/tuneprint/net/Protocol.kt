@@ -45,7 +45,8 @@ data class ClientCommand(
 data class GameStats(val games: Int = 0, val wins: Int = 0, val guessed: Int = 0, val rounds: Int = 0)
 
 @Serializable
-data class AccountProfile(val name: String, val imageUrl: String?, val stats: GameStats, val token: String? = null, val accountId: String? = null)
+data class AccountProfile(val name: String, val imageUrl: String?, val stats: GameStats, val token: String? = null,
+                         val accountId: String? = null, val verifiedStatsFmSource: String? = null)
 
 @Serializable
 data class CatalogProgress(val checked: Int, val total: Int, val found: Int)

@@ -50,7 +50,8 @@ internal fun statsPage(body: String, period: RankingPeriod, offset: Int): StatsP
 internal fun Route.statsFmRoutes(accounts: Accounts) {
     get("/api/statsfm/tracks") {
         val auth = call.request.headers[HttpHeaders.Authorization].orEmpty()
-        if (!auth.startsWith("Bearer ") || accounts.identify(auth.removePrefix("Bearer ")) == null) {
+        val profile = auth.takeIf { it.startsWith("Bearer ") }?.removePrefix("Bearer ")?.let(accounts::profile)
+        if (profile == null) {
             call.respondText("Zaloguj się do TunePrint.", status = HttpStatusCode.Unauthorized)
             return@get
         }
@@ -60,6 +61,10 @@ internal fun Route.statsFmRoutes(accounts: Accounts) {
         val offset = (query["offset"] ?: "0").toIntOrNull()
         if (user == null || period == null || offset == null || offset !in 0..1000000) {
             call.respondText("Sprawdź profil stats.fm i zakres rankingu.", status = HttpStatusCode.BadRequest)
+            return@get
+        }
+        if (profile.verifiedStatsFmSource != null && profile.verifiedStatsFmSource != user) {
+            call.respondText("To konto jest połączone z innym profilem stats.fm.", status = HttpStatusCode.Forbidden)
             return@get
         }
         val uri = URI("https://api.stats.fm/api/v1/users/$user/top/tracks?range=${period.statsRange}&limit=50&offset=$offset")

@@ -140,7 +140,11 @@ internal fun Application.gameServer(games: GameServer = GameServer(), apple: App
                                 val tracks = command.tracks.orEmpty()
                                 require(tracks.size in 1..150 && tracks.all { it.periods.isNotEmpty() } &&
                                     RankingPeriod.entries.all { period -> tracks.count { period in it.periods } <= 50 })
-                                tracks.chunked(50).flatMap { apple.resolve(it).toList() }.toMap()
+                                val resolved = tracks.chunked(50).flatMap { apple.resolve(it).toList() }.toMap()
+                                require(tracks.all { it.recordingKey == null || resolved[it.id]?.key == it.recordingKey }) {
+                                    "Katalog nagrań zmienił się. Wczytaj ponownie utwory ze Spotify."
+                                }
+                                resolved
                             }
                         } catch (error: IllegalArgumentException) {
                             peer.error(error.message ?: "Niepoprawna lista Spotify.")

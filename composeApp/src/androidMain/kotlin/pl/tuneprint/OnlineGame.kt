@@ -62,6 +62,7 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
     private var pageReply: CompletableDeferred<ServerEvent>? = null
     private var previouslyFound = 0
     private var importAccount: String? = null
+    private val cachedPages = mutableMapOf<String, kotlinx.serialization.json.JsonObject>()
     private val resolvedTracks = mutableMapOf<String, String?>()
     private var startedImport = false
     var importing by mutableStateOf(false)
@@ -153,9 +154,12 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
                 var pending: pl.tuneprint.net.AccountProfile? = null
                 val imported = spotify.importTracks(::matchPage, switchAccount, {
                     pending = account.authorize(it)
-                    if (importAccount != pending?.accountId || importAccount == null) resolvedTracks.clear()
+                    if (importAccount != pending?.accountId || importAccount == null) {
+                        resolvedTracks.clear()
+                        cachedPages.clear()
+                    }
                     importAccount = pending?.accountId
-                }, { importMessage = it }) { address ->
+                }, { importMessage = it }, cachedPages) { address ->
                     app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
@@ -169,7 +173,10 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
                     excludedTracks = emptySet()
                     saved.remove<ArrayList<String>>("excludedTracks")
                 }
-                if (importMessage == null) resolvedTracks.clear()
+                if (importMessage == null) {
+                    resolvedTracks.clear()
+                    cachedPages.clear()
+                }
                 topTracks = imported
                 catalog = imported.map { it.recordingKey ?: it.id }.toSet()
 

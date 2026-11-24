@@ -65,6 +65,7 @@ internal class SpotifyTopTracks(
         switchAccount: Boolean = false,
         onAuthorized: suspend (String) -> Unit = {},
         onPartial: suspend (String) -> Unit = {},
+        cachedPages: MutableMap<String, JsonObject> = mutableMapOf(),
         openBrowser: (String) -> Unit,
     ): List<ImportTrack> {
         if (clientId.isBlank()) throw SpotifyImportException("Brakuje identyfikatora aplikacji Spotify.")
@@ -102,9 +103,10 @@ internal class SpotifyTopTracks(
                     while (found < 50) {
                         currentCoroutineContext().ensureActive()
                         val limit = 50
-                        val page = json(Request.Builder()
+                        val pageKey = "${period.name}/$offset"
+                        val page = cachedPages[pageKey] ?: json(Request.Builder()
                             .url("https://api.spotify.com/v1/me/top/tracks?time_range=${period.spotify}&limit=$limit&offset=$offset")
-                            .header("Authorization", "Bearer $token").build())
+                            .header("Authorization", "Bearer $token").build()).also { cachedPages[pageKey] = it }
                         val items = page["items"] as? JsonArray ?: throw SpotifyImportException("Brak listy utworów w odpowiedzi Spotify.")
                         val candidates = items.take(limit).filterIsInstance<JsonObject>().mapNotNull { item ->
                             val id = item.text("id") ?: return@mapNotNull null

@@ -724,9 +724,9 @@ if(params.has('state')){
         },async token=>{
             const profile=await accountRequest('/api/account/login','POST',token);
             const previous=retryCheckpoint;
-            checkpoint=previous?.id===profile.accountId ? previous : {id:profile.accountId,matches:{}};
+            checkpoint=previous && profile.accountId && previous.id===profile.accountId ? previous : {id:profile.accountId,matches:{}};
             return profile;
-        });
+        },()=>checkpoint.pages ??= {});
         const changed=!result.profile.accountId || result.profile.accountId!==account?.accountId;
         const next={account:result.profile,tracks:result.tracks,excluded:changed?[]:[...excludedTracks],
             nickname:changed?result.profile.name.slice(0,20):nickname,retry:result.partial?checkpoint:null};

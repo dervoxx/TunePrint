@@ -24,7 +24,7 @@ async function spotifyJson(url, options) {
     if (!response.ok) throw Error('Spotify nie zwróciło danych (HTTP ' + response.status + ').');
     return response.json();
 }
-export async function importCallback(params, match, startAccount) {
+export async function importCallback(params, match, startAccount, pagesForAccount=()=>({})) {
     const key = 'tp.flow.'+params.get('state');
     const flow = JSON.parse(localStorage.getItem(key) || 'null');
     localStorage.removeItem(key);
@@ -35,6 +35,7 @@ export async function importCallback(params, match, startAccount) {
             code_verifier:flow.verifier,code:params.get('code')})});
     const profile = await startAccount(auth.access_token);
     if (!profile?.token) throw Error("Brak sesji konta.");
+    const pages=pagesForAccount();
     let failure;
     const collected = new Map();
     for (const [period,range] of Object.entries({LONG:'long_term', MEDIUM:'medium_term', SHORT:'short_term'})) {
@@ -43,8 +44,11 @@ export async function importCallback(params, match, startAccount) {
         const matched = new Set();
         try {
             while (found < 50) {
-                const page = await spotifyJson('https://api.spotify.com/v1/me/top/tracks?' +
+                const pageKey=period+'/'+offset;
+                const page = pages[pageKey] ?? await spotifyJson('https://api.spotify.com/v1/me/top/tracks?' +
                     new URLSearchParams({time_range:range,limit:50,offset}), {headers:{Authorization:'Bearer ' + auth.access_token}});
+                pages[pageKey] ??= {items:page.items.map(({id,name,artists})=>({id,name,artists:artists?.map(({name})=>({name}))})),
+                    total:page.total,next:!!page.next};
                 const batch = [];
                 for (const t of page.items) {
                     if (!t.id || !t.name || !t.artists?.length || seen.has(t.id)) continue;

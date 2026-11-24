@@ -43,7 +43,7 @@ class SpotifyTopTracksTest {
                 val period = url.queryParameter("time_range")!!
                 val offset = url.queryParameter("offset")!!
                 requests += "$period/$offset"
-                assertEquals(if (offset == "0") "50" else "1", url.queryParameter("limit"))
+                assertEquals("50", url.queryParameter("limit"))
                 if (offset == "0") {
                     val items = (1..50).joinToString { id ->
                         """{"id":"$id","name":"Track $id","artists":[{"name":"A"}]}"""
@@ -58,20 +58,26 @@ class SpotifyTopTracksTest {
                 .body(json.toResponseBody()).build()
         }.build()
         val opened = CompletableDeferred<String>()
+        var exchanged: String? = null
         val browser = async(Dispatchers.IO) {
             val login = opened.await().toHttpUrl()
             assertEquals("S256", login.queryParameter("code_challenge_method"))
             assertEquals("user-top-read", login.queryParameter("scope"))
+            assertEquals("true", login.queryParameter("show_dialog"))
             redirect = login.queryParameter("redirect_uri")!!
             assertEquals(SpotifyCallback.redirect, redirect)
             challenge = login.queryParameter("code_challenge")!!
             assertEquals(false, SpotifyCallback.receive("$redirect?code=bad&state=wrong"))
             assertEquals(true, SpotifyCallback.receive("$redirect?code=one-use-code&state=${login.queryParameter("state")}"))
         }
-        val tracks = SpotifyTopTracks(clientId, client).importTracks({ _, _, page -> page.map { it.id }.filterNot { it == "1" }.toSet() }) { opened.complete(it) }
+        val tracks = SpotifyTopTracks(clientId, client).importTracks(
+            { _, _, page -> page.map { it.id }.associateWith { if (it == "1") "2" else it } },
+            switchAccount = true, onAuthorized = { exchanged = it },
+        ) { opened.complete(it) }
+        assertEquals("test-token", exchanged)
         browser.await()
         assertEquals(pl.tuneprint.net.RankingPeriod.entries.flatMap { listOf("${it.spotify}/0", "${it.spotify}/50") }, requests)
-        assertEquals((2..51).map { it.toString() }, tracks.map { it.id })
+        assertEquals((listOf(1) + (3..51)).map { it.toString() }, tracks.map { it.id })
         assertEquals(pl.tuneprint.net.RankingPeriod.entries.toSet(), tracks.first().periods)
     }
 
@@ -79,17 +85,18 @@ class SpotifyTopTracksTest {
         val opened = CompletableDeferred<String>()
         val browser = async(Dispatchers.IO) {
             val login = opened.await().toHttpUrl()
+            assertNull(login.queryParameter("show_dialog"))
             SpotifyCallback.receive("${login.queryParameter("redirect_uri")}?error=access_denied&state=${login.queryParameter("state")}")
         }
         assertFailsWith<SpotifyImportException> {
-            SpotifyTopTracks(clientId).importTracks({ _, _, _ -> emptySet() }) { opened.complete(it) }
+            SpotifyTopTracks(clientId).importTracks({ _, _, _ -> emptyMap() }) { opened.complete(it) }
         }
         assertEquals(true, browser.await())
     }
 
     @Test fun cancellingImportRejectsLateCallback() = runBlocking {
         val opened = CompletableDeferred<String>()
-        val import = async { SpotifyTopTracks(clientId).importTracks({ _, _, _ -> emptySet() }) { opened.complete(it) } }
+        val import = async { SpotifyTopTracks(clientId).importTracks({ _, _, _ -> emptyMap() }) { opened.complete(it) } }
         val login = opened.await().toHttpUrl()
         import.cancelAndJoin()
         assertEquals(false, SpotifyCallback.receive("${SpotifyCallback.redirect}?code=late&state=${login.queryParameter("state")}"))

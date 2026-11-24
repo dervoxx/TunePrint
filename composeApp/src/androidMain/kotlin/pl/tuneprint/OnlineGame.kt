@@ -26,7 +26,6 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import pl.tuneprint.audio.RoundAudioPlayer
-import pl.tuneprint.game.GameSession
 import kotlinx.coroutines.CompletableDeferred
 import pl.tuneprint.net.RankingPeriod
 import pl.tuneprint.net.CatalogProgress
@@ -41,20 +40,29 @@ internal val gameServerRequest = Request.Builder().url("wss://tuneprint.mliczek.
 /** Socket callbacks, room changes and playback are serialized on the main thread. */
 class OnlineGame(application: Application, private val saved: SavedStateHandle) : AndroidViewModel(application) {
     private val profile = application.getSharedPreferences("player", Application.MODE_PRIVATE)
-    var name by mutableStateOf(saved.get<String>("name") ?: profile.getString("name", null) ?: "")
-        private set
     internal var topTracks by mutableStateOf<List<ImportTrack>>(emptyList())
         private set
     var catalog by mutableStateOf(emptySet<String>())
         private set
+    private var excludedTracks by mutableStateOf(saved.get<ArrayList<String>>("excludedTracks")?.toSet().orEmpty())
+    val selectedTrackCount get() = catalog.count { it !in excludedTracks }
+    fun trackSelected(id: String) = id !in excludedTracks
+    fun setTrackSelected(id: String, selected: Boolean) {
+        if (id !in catalog || busy || state != null) return
+        excludedTracks = if (selected) excludedTracks - id else excludedTracks + id
+        saved["excludedTracks"] = ArrayList(excludedTracks)
+    }
+
     var progress by mutableStateOf(pl.tuneprint.net.CatalogProgress(0, 0, 0))
         private set
     var preparing by mutableStateOf(false)
         private set
     var importPeriod by mutableStateOf(RankingPeriod.LONG)
         private set
-    private var pageReply: CompletableDeferred<Set<String>>? = null
+    private var pageReply: CompletableDeferred<ServerEvent>? = null
     private var previouslyFound = 0
+    private var importAccount: String? = null
+    private val resolvedTracks = mutableMapOf<String, String?>()
     private var startedImport = false
     var importing by mutableStateOf(false)
         private set
@@ -93,6 +101,11 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
         .pingInterval(5, TimeUnit.SECONDS)
         .build()
     private val json = Json { ignoreUnknownKeys = true }
+    internal val account = PlayerAccount(application.noBackupFilesDir, client, viewModelScope)
+    private val nameKey get() = "name." + account.profile?.accountId.orEmpty()
+    var name by mutableStateOf(saved.get<String>(nameKey) ?: profile.getString(nameKey, null)
+        ?: account.profile?.name?.take(20).orEmpty())
+        private set
     private var socket: WebSocket? = null
     private var opened = false
     private var awaitingResume = false
@@ -100,7 +113,12 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
     private var retryDelay = 1000L
     private val reconnect = Runnable { connectForSession() }
     private var deadline = 0L
-    private val audio = RoundAudioPlayer()
+    var volume by mutableStateOf(profile.getFloat("roundVolume", 1f).coerceIn(0f, 1f))
+        private set
+    var audioLevels by mutableStateOf(emptyList<Float>())
+        private set
+    private val audio = RoundAudioPlayer(client, checkNotNull(application.getSystemService(android.media.AudioManager::class.java))).apply { setGain(volume) }
+    private var preparedKey: String? = null
     private var playingKey: String? = null
     private val tick = object : Runnable {
         override fun run() {
@@ -112,28 +130,48 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
 
     fun changeName(value: String) {
         name = value.take(20)
-        saved["name"] = name
+        saved[nameKey] = name
     }
 
-    fun importTopTracks() {
+    fun importTopTracks() = importTracks()
+
+    fun switchAccount() {
+        if (importing || preparing || busy || state != null) return
+        importTracks(switchAccount = true)
+    }
+
+    private fun importTracks(switchAccount: Boolean = false) {
         if (importing || preparing || busy || state != null) return
         message = null
         startedImport = true
-        catalog = emptySet()
-        topTracks = emptyList()
         val app = getApplication<Application>()
         importing = true
         importMessage = null
         importJob = viewModelScope.launch {
             try {
                 val spotify = SpotifyTopTracks(app.getString(R.string.spotify_client_id))
-                val imported = spotify.importTracks(::matchPage) { address ->
+                var pending: pl.tuneprint.net.AccountProfile? = null
+                val imported = spotify.importTracks(::matchPage, switchAccount, {
+                    pending = account.authorize(it)
+                    if (importAccount != pending?.accountId || importAccount == null) resolvedTracks.clear()
+                    importAccount = pending?.accountId
+                }, { importMessage = it }) { address ->
                     app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }
+                if (imported.isEmpty()) throw SpotifyImportException("W rankingach Spotify nie znaleziono nagrań z fragmentem.")
+                val next = requireNotNull(pending)
+                val changed = next.accountId == null || next.accountId != account.profile?.accountId
+                account.store(next)
+                if (changed) {
+                    changeName(next.name.take(20))
+                    profile.edit { putString(nameKey, name) }
+                    excludedTracks = emptySet()
+                    saved.remove<ArrayList<String>>("excludedTracks")
+                }
+                if (importMessage == null) resolvedTracks.clear()
                 topTracks = imported
-                catalog = imported.map { it.id }.toSet()
-                if (catalog.isEmpty()) importMessage = "W rankingach Spotify nie znaleziono nagrań z fragmentem."
+                catalog = imported.map { it.recordingKey ?: it.id }.toSet()
 
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -155,20 +193,39 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
         importJob?.cancel()
     }
 
-    private suspend fun matchPage(period: RankingPeriod, found: Int, tracks: List<ImportTrack>): Set<String> {
+    private suspend fun matchPage(period: RankingPeriod, found: Int, tracks: List<ImportTrack>): Map<String, String> {
         importing = false
         preparing = true
         importPeriod = period
         previouslyFound = found
         progress = CatalogProgress(0, tracks.size, found)
+        var pending = tracks.filterNot { it.id in resolvedTracks }
+        val matched = tracks.mapNotNull { track -> resolvedTracks[track.id]?.let { track.id to it } }.toMap().toMutableMap()
+        if (pending.isEmpty()) return matched
         for (attempt in 1..3) {
-            val reply = CompletableDeferred<Set<String>>()
+            val reply = CompletableDeferred<ServerEvent>()
             pageReply = reply
             try {
-                requestEntry(ClientCommand("import", tracks = tracks, reportProgress = true))
-                return reply.await()
+                requestEntry(ClientCommand("import", tracks = pending, reportProgress = true))
+                val event = kotlinx.coroutines.withTimeoutOrNull(180_000) { reply.await() }
+                    ?: throw java.io.IOException("Upłynął czas oczekiwania na serwer.")
+                matched.putAll(event.recordingKeys)
+                for (track in pending) {
+                    if (track.id !in event.unavailableIds) resolvedTracks[track.id] = event.recordingKeys[track.id]
+                }
+                if (event.unavailableIds.isEmpty()) return matched
+                pending = pending.filter { it.id in event.unavailableIds }
+                if (attempt == 3) {
+                    importMessage = "Import częściowy. Ponów import, aby uzupełnić rankingi."
+                    return matched
+                }
+                kotlinx.coroutines.delay(attempt * 1000L)
             } catch (error: java.io.IOException) {
-                if (attempt == 3) throw error
+                if (attempt == 3) {
+                    if (matched.isEmpty()) throw error
+                    importMessage = "Import częściowy. Ponów import, aby uzupełnić rankingi."
+                    return matched
+                }
                 closeSocket()
                 kotlinx.coroutines.delay(attempt * 1000L)
             } finally {
@@ -184,16 +241,16 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
     }
 
     fun browse() {
-        if (busy || catalog.isEmpty()) return
+        if (account.profile?.token == null || busy || selectedTrackCount == 0) return
         browsing = true
         requestEntry(ClientCommand("list"))
     }
 
     fun enterRoom(join: Boolean) {
-        if (busy || name.isBlank() || catalog.isEmpty()) return
+        if (account.profile?.token == null || busy || name.isBlank() || selectedTrackCount == 0) return
         requestEntry(ClientCommand(if (join) "join" else "create", name = name.trim(),
             code = if (join) code else null,
-            tracks = topTracks))
+            tracks = topTracks.filter { trackSelected(it.recordingKey ?: it.id) }, accountToken = account.profile?.token))
     }
 
     private fun requestEntry(command: ClientCommand) {
@@ -259,10 +316,10 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
 
     private fun receive(event: ServerEvent, receivedAt: Long) {
         when (event.type) {
-            "catalogProgress" -> if (preparing) event.progress?.let { progress = it.copy(found = previouslyFound + it.found) }
+            "catalogProgress" -> if (preparing) event.progress?.let { progress = it.copy(found = previouslyFound) }
             "catalog" -> {
                 busy = false
-                pageReply?.complete(event.catalogKeys.orEmpty().toSet())
+                pageReply?.complete(event)
             }
             "rooms" -> {
                 rooms = event.rooms
@@ -274,7 +331,7 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
                     token = it
                     saved["streamToken"] = it
                     profile.edit {
-                        putString("name", name)
+                        putString(nameKey, name)
                         remove("catalog")
                         remove("endpoint")
                     }
@@ -297,7 +354,8 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
                     saved["draftRound"] = draftRound
                 }
                 if (resuming || state?.phase != room.phase) message = null
-                if (room.roundNumber != state?.roundNumber || room.phase != state?.phase) stopAudio()
+                if (room.roundNumber != state?.roundNumber || room.audioKey != state?.audioKey ||
+                    room.phase !in setOf("COUNTDOWN", "ROUND")) stopAudio()
                 state = room
                 deadline = receivedAt + room.remainingMs
                 restartClock()
@@ -328,7 +386,6 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
     private fun showRequestError(reason: String) {
         if (preparing) {
             pageReply?.completeExceptionally(SpotifyImportException(reason))
-            importMessage = reason
         } else message = reason
     }
 
@@ -419,7 +476,7 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
     private fun ensureStartup() {
         if (!foreground) return
         if (token != null) connectForSession()
-        else if (!startedImport) importTopTracks()
+        else if (!startedImport) importTracks()
     }
 
     fun pause() {
@@ -437,6 +494,11 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
     private fun updatePlayback() {
         val room = state
         val key = room?.audioKey
+        if (room?.phase == "COUNTDOWN" && key != null && room.previewUrl != null) {
+            preparedKey = key
+            audio.preload(room.previewUrl!!, room.roundDurationMs)
+            return
+        }
         if (room?.phase != "ROUND" || key == null || remaining == 0L) {
             stopAudio()
             return
@@ -448,8 +510,17 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
             audioError = "Serwer nie udostępnił fragmentu dla tej rundy."
             return
         }
-        audio.play(preview, onStarted = {}, onError = { audioError = it },
-            elapsedInRoundMs = { GameSession.ROUND_MS - remainingNow() })
+        audio.play(preview, onLevels = { audioLevels = it }, onError = { audioError = it },
+            roundDurationMs = room.roundDurationMs, elapsedInRoundMs = { room.roundDurationMs - remainingNow() })
+    }
+
+    fun changeVolume(value: Float) {
+        volume = value.coerceIn(0f, 1f)
+        audio.setGain(volume)
+    }
+
+    fun saveVolume() {
+        profile.edit { putFloat("roundVolume", volume) }
     }
 
     fun retryAudio() {
@@ -458,7 +529,9 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
     }
 
     private fun stopAudio() {
-        if (playingKey != null) audio.stop()
+        if (playingKey != null || preparedKey != null) audio.stop()
+        preparedKey = null
+        audioLevels = emptyList()
         playingKey = null
         audioError = null
     }

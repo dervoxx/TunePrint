@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="spotify-client" content="__SPOTIFY_CLIENT_ID__">
+<meta name="theme-color" content="#21192e">
+<link rel="icon" href="/icon.svg?v=__WEB_VERSION__">
+<link rel="preload" href="/composeResources/pl.tuneprint.resources/font/nunito_regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="/composeResources/pl.tuneprint.resources/font/nunito_black.ttf" as="font" type="font/ttf" crossorigin>
+<title>TunePrint — gra muzyczna</title>
+<link rel="stylesheet" href="/style.css?v=__WEB_VERSION__">
+<link rel="stylesheet" href="/desktop-lobby.css?v=__WEB_VERSION__">
+<link rel="stylesheet" href="/desktop-match.css?v=__WEB_VERSION__">
+<link rel="stylesheet" href="/parity.css?v=__WEB_VERSION__">
+<script type="module" src="/app.js?v=__WEB_VERSION__"></script>
+</head>
+<body>
+<main>
+<section class="panel"><p id="notice" role="status" hidden></p><div id="view"></div>
+<button id="unmute" hidden>Odtwórz fragment</button></section>
+</main>
+<dialog id="leave-dialog" class="game-dialog" aria-labelledby="leave-title">
+    <form method="dialog" class="dialog-body">
+        <h2 id="leave-title">Opuścić pokój?</h2>
+        <div class="actions"><button value="stay" autofocus>Zostań</button><button value="leave">Opuść</button></div>
+    </form>
+</dialog>
+</body></html>

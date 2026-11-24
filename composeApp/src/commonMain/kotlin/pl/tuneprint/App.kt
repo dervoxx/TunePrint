@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -124,14 +126,14 @@ fun App(
                                 ) {
                                     Text("Błąd odtwarzania", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
                                     Text(frame.error, textAlign = TextAlign.Center)
-                                    Button(onClick = onRetry) { Text("Ponów") }
+                                    Button(onClick = onRetry, colors = ButtonDefaults.buttonColors(containerColor = Ink.Violet, contentColor = Color.White)) { Text("Ponów") }
                                     TextButton(onClick = onReplay) { Text("Wróć") }
                                 }
                             }
                             frame.room.route == RoomRoute.HOME -> HomeScreen(
                                 frame.nickname, onNicknameChange, onCreateRoom, onOpenJoin,
                                 heading = "Gra offline",
-                                extraActions = { Button(onClick = onOpenOnline) { Text("Graj online") } },
+                                extraActions = { Button(onClick = onOpenOnline, colors = ButtonDefaults.buttonColors(containerColor = Ink.Violet, contentColor = Color.White)) { Text("Graj online") } },
                             )
                             frame.room.route == RoomRoute.JOIN -> JoinRoomScreen(
                                 frame.room.code, onCodeChange, onJoinRoom, onLeaveRoom,

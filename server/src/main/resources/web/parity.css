@@ -1,0 +1,129 @@
+#view a { color: var(--highlight); font-weight: 650; text-decoration: none; }
+#view a:hover { color: var(--text); }
+#view a:focus-visible { outline: 2px solid var(--highlight); outline-offset: -2px; }
+
+.score-entry {
+    display: grid;
+    grid-template-columns: auto minmax(0,1fr) auto;
+    align-items: start;
+    gap: 10px;
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: var(--surface);
+    text-align: left;
+}
+.score-entry p, .score-entry small { font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+.score-entry strong { overflow-wrap: anywhere; }
+.score-total { text-align: right; font-variant-numeric: tabular-nums; }
+.score-total small { display: block; }
+.grade-correct { color: #6ee7ae; }
+.grade-partial { color: var(--highlight); }
+.grade-wrong { color: var(--error); }
+#guess label:has(input:checked) { color: var(--text); }
+#guess input:disabled, #guess button:disabled { cursor: default; }
+@media (min-width: 900px) {
+    .score-entry { background: var(--ground); }
+}
+.tabler-icon { display: inline-block; width: 20px; height: 20px; vertical-align: middle; flex-shrink: 0; }
+html { scrollbar-gutter: stable; }
+html:has(dialog[open]) { overflow: hidden; }
+.home-card {
+    min-width: 0; width: 100%; background: var(--surface); border: 1px solid var(--raised);
+    border-radius: 20px; padding: 18px 20px; text-align: start; color: var(--text);
+}
+.home-card:hover { border-color: var(--highlight); }
+.library-card-heading, .account-panel, .account-identity, .dialog-head, .catalog-caption { display: flex; align-items: center; gap: 12px; }
+.library-card-heading .tabler-icon:last-child, .account-panel > .tabler-icon { margin-inline-start: auto; color: var(--highlight); }
+.library-total { display: block; margin-block: 10px 2px; color: var(--highlight); font-size: clamp(24px,3vw,40px); font-variant-numeric: tabular-nums; }
+.library-sample { display: block; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: normal; font-size: 14px; }
+.game-dialog {
+    box-sizing: border-box; width: min(540px,calc(100% - 24px)); max-height: calc(100dvh - 28px);
+    padding: 0; color: var(--text); background: var(--surface); border: 1px solid var(--raised); border-radius: 24px;
+    overflow: hidden; box-shadow: 0 24px 80px #0009; text-align: left; overscroll-behavior: contain;
+}
+.game-dialog[open] { display: flex; flex-direction: column; }
+.game-dialog::backdrop { background: rgba(10,6,17,.78); }
+.dialog-head { justify-content: space-between; flex: none; padding: 16px 20px 12px; border-bottom: 1px solid var(--raised); }
+.dialog-head h2 { margin: 0; font-size: clamp(20px,3vw,26px); }
+.icon-button { flex: none; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; }
+.dialog-body { min-height: 0; padding: 18px 20px; overflow-y: auto; overscroll-behavior: contain; }
+#library-modal { height: min(690px,calc(100dvh - 28px)); }
+.game-dialog .catalog { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 10px; max-height: none; overflow: hidden; border-radius: 0; padding: 14px 16px 8px; }
+.catalog-caption { justify-content: space-between; color: var(--muted); font-size: 14px; }
+.catalog-caption strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.catalog-caption .spotify-logo { width: 76px; height: auto; margin: 0; }
+.period-filters { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; }
+.period-filters button { min-width: 0; min-height: 44px; padding: 6px 2px; font-size: 14px; }
+.period-filters button[aria-pressed="true"] { background: var(--raised); border-color: var(--highlight); color: var(--highlight); }
+.catalog-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-color: var(--muted) transparent; }
+.selection-tile { position: relative; background: var(--ground); border: 0; border-radius: 14px; }
+.catalog-list .track {
+    margin-bottom: 6px; padding: 12px 14px 4px; text-align: start;
+}
+.tile-toggle { display: block; cursor: pointer; }
+.tile-toggle input[type="checkbox"] {
+    position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer;
+}
+.track-meta { display: grid; gap: 2px; padding-inline-end: 30px; }
+.track-meta strong { font-size: 16px; color: var(--text); }
+.track-meta small { font-size: 12px; }
+.tile-check { display: none; position: absolute; top: 14px; right: 14px; font-weight: 900; color: var(--highlight); font-size: 20px; line-height: 1; }
+.tile-toggle input:checked ~ .tile-check { display: block; }
+.track:has(input:focus-visible) { outline: 2px solid var(--highlight); outline-offset: -2px; }
+.track .spotify-link { position: relative; z-index: 2; display: inline-flex; align-items: center; min-height: 44px; padding: 2px 0; font-size: 13px; }
+.track .spotify-link { gap: 6px; border-radius: 10px; padding-inline: 10px; margin-inline-start: -10px; }
+.track .spotify-link:hover, .track .spotify-link:focus-visible { background: var(--raised); }
+.spotify-link .tabler-icon { width: 15px; height: 15px; }
+.profile-label { min-width: 0; }
+.profile-label strong, .profile-label small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-label small { color: var(--muted); }
+.account-photo { position: relative; flex: none; width: 44px; height: 44px; }
+.account-photo img, .account-photo .avatar { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+.account-stats { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-block: 8px 18px; }
+.account-stats dt { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 14px; }
+.account-stats dd { margin: 3px 0 0 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media(min-width:900px) {
+    .home-card.home-library { align-self: stretch; display: grid; align-content: center; }
+    #view:has(.home-brand) .account-panel { grid-area: profile; align-self: stretch; padding-block: 8px; }
+}
+@media(max-height:350px) {
+    .dialog-head { padding: 2px 12px; }
+    .game-dialog .catalog { gap: 3px; padding: 4px 8px; }
+}
+/* State changes draw inside or outside the existing box, preserving its dimensions. */
+@media (hover: hover) {
+    button:enabled:hover, a[href]:hover, input:not([type="checkbox"]):not([type="radio"]):enabled:hover { border-color: var(--highlight); }
+    .selection-tile:has(input:enabled):hover {
+        background-color: var(--raised); box-shadow: inset 0 0 0 1px var(--outline);
+    }
+}
+button:enabled:active, a[href]:active, #guess label:has(input:enabled):active,
+.selection-tile:has(input:enabled:active), .round-volume input:active {
+    box-shadow: inset 0 0 0 2px var(--highlight);
+}
+button:focus-visible, a[href]:focus-visible, input:focus-visible,
+#guess label:has(input[type="checkbox"]:focus-visible), .selection-tile:has(input:focus-visible) {
+    outline: 2px solid var(--highlight); outline-offset: 2px; box-shadow: 0 0 0 2px var(--ground);
+}
+.selection-tile:has(input:focus-visible) { outline-offset: -2px; }
+.primary:enabled:active, .gate-content button:enabled:active {
+    box-shadow: inset 0 0 0 2px var(--text);
+}
+button:disabled, #guess button:disabled { color: var(--muted); background: var(--raised); cursor: not-allowed; }
+#guess label:has(input:disabled) { cursor: not-allowed; }
+input::placeholder { color: var(--muted); opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+    button, a[href], label, .track { transition: none; }
+}
+
+.owner-choices { display: grid; gap: 8px; }
+.owner-choices .owner-tile {
+    display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 52px;
+    padding: 8px 42px 8px 14px; color: var(--text); text-align: start;
+}
+.owner-tile .avatar { width: 30px; height: 30px; }
+.owner-tile strong { min-width: 0; overflow-wrap: anywhere; }
+.owner-tile .tile-check { top: 50%; transform: translateY(-50%); }
+.owner-tile:has(:disabled) { background: var(--surface); }
+.owner-tile:has(:disabled:not(:checked)) strong { color: var(--muted); }

@@ -1,6 +1,7 @@
 package pl.tuneprint
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -13,6 +14,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (returnToWeb(intent)) {
+            finish()
+            return
+        }
         intent.dataString?.let(SpotifyCallback::receive)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -24,16 +29,25 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.dataString?.let(SpotifyCallback::receive)
+        if (!returnToWeb(intent)) intent.dataString?.let(SpotifyCallback::receive)
+    }
+
+    private fun returnToWeb(intent: Intent): Boolean {
+        val link = intent.data ?: return false
+        if (link.scheme != "https" || link.host != "tuneprint.mliczek.com" || link.path != "/spotify/callback" ||
+            link.getQueryParameter("state")?.startsWith("web-") != true) return false
+        val web = Uri.parse("https://tuneprint.mliczek.com/").buildUpon().encodedFragment(link.encodedQuery).build()
+        startActivity(Intent(Intent.ACTION_VIEW, web))
+        return true
     }
 
     override fun onResume() {
         super.onResume()
-        online.resume()
+        if (::online.isInitialized) online.resume()
     }
 
     override fun onPause() {
-        online.pause()
+        if (::online.isInitialized) online.pause()
         super.onPause()
     }
 }

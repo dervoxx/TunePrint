@@ -12,6 +12,8 @@ import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.toggleable
@@ -39,21 +41,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import org.jetbrains.compose.resources.Font
+import pl.tuneprint.resources.Res
+import pl.tuneprint.resources.nunito_regular
+import pl.tuneprint.resources.nunito_bold
+import pl.tuneprint.resources.nunito_black
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -61,7 +67,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import kotlin.math.ceil
 import kotlinx.coroutines.delay
 
@@ -79,13 +88,14 @@ data class UiPlayer(
     val totalOwners: Int = 0,
     val wrongSelections: Int = 0,
     val textAnswerMode: Boolean = false,
+    val place: Int? = null,
 )
 
 enum class UiOutcome { NONE, CORRECT, PARTIAL, WRONG, TIMEOUT }
 
 data class UiRoom(val code: String, val hostName: String, val roundCount: Int)
 
-private object Ink {
+internal object Ink {
     val Ground = Color(0xFF100C18)
     val Surface = Color(0xFF21192E)
     val Raised = Color(0xFF30243F)
@@ -93,28 +103,47 @@ private object Ink {
     val Highlight = Color(0xFFB58AFF)
     val Text = Color(0xFFF9F6FF)
     val Muted = Color(0xFFBBB1CA)
+    val ControlOutline = Color(0xFF8F829D)
     val Green = Color(0xFF6EE7AE)
     val Red = Color(0xFFFF8E9D)
 }
 
 @Composable
 fun TunePrintTheme(content: @Composable () -> Unit) {
+    val family = FontFamily(
+        Font(Res.font.nunito_regular, FontWeight.Normal),
+        Font(Res.font.nunito_bold, FontWeight.Bold),
+        Font(Res.font.nunito_black, FontWeight.Black),
+    )
+    val defaults = Typography()
     MaterialTheme(
         colorScheme = darkColorScheme(
-            primary = Ink.Violet, onPrimary = Color.White,
+            primary = Ink.Highlight, onPrimary = Ink.Ground,
             primaryContainer = Ink.Raised, onPrimaryContainer = Ink.Text,
-            secondary = Ink.Highlight, background = Ink.Ground, onBackground = Ink.Text,
+            secondary = Ink.Highlight, onSecondary = Ink.Ground,
+            secondaryContainer = Ink.Raised, onSecondaryContainer = Ink.Text,
+            surfaceContainerHigh = Ink.Surface, surfaceContainerHighest = Ink.Raised,
+            background = Ink.Ground, onBackground = Ink.Text,
             surface = Ink.Surface, onSurface = Ink.Text,
             surfaceVariant = Ink.Raised, onSurfaceVariant = Ink.Muted,
-            outline = Ink.Muted, error = Ink.Red,
+            outline = Ink.Muted, outlineVariant = Ink.Muted, error = Ink.Red, onError = Ink.Ground,
         ),
         typography = Typography(
-            headlineLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Black, fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = (-1).sp),
-            headlineMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 34.sp),
-            titleLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 28.sp),
-            bodyLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 16.sp, lineHeight = 24.sp),
-            bodyMedium = TextStyle(fontFamily = FontFamily.SansSerif, fontSize = 14.sp, lineHeight = 20.sp),
-            labelLarge = TextStyle(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 22.sp),
+            displayLarge = defaults.displayLarge.copy(fontFamily = family),
+            displayMedium = defaults.displayMedium.copy(fontFamily = family),
+            displaySmall = defaults.displaySmall.copy(fontFamily = family),
+            headlineSmall = defaults.headlineSmall.copy(fontFamily = family),
+            titleMedium = defaults.titleMedium.copy(fontFamily = family),
+            titleSmall = defaults.titleSmall.copy(fontFamily = family),
+            bodySmall = defaults.bodySmall.copy(fontFamily = family),
+            labelMedium = defaults.labelMedium.copy(fontFamily = family),
+            labelSmall = defaults.labelSmall.copy(fontFamily = family),
+            headlineLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Black, fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = (-1).sp),
+            headlineMedium = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 34.sp),
+            titleLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 28.sp),
+            bodyLarge = TextStyle(fontFamily = family, fontSize = 16.sp, lineHeight = 24.sp),
+            bodyMedium = TextStyle(fontFamily = family, fontSize = 14.sp, lineHeight = 20.sp),
+            labelLarge = TextStyle(fontFamily = family, fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 22.sp),
         ),
         content = content,
     )
@@ -185,6 +214,7 @@ private fun RoundNumber(round: Int, totalRounds: Int) {
 private fun PrimaryAction(text: String, onClick: () -> Unit, enabled: Boolean = true, reservedLabels: List<String> = emptyList()) {
     Button(
         onClick = onClick, enabled = enabled,
+        colors = ButtonDefaults.buttonColors(containerColor = Ink.Violet, contentColor = Color.White),
         modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp).panelMotion(3),
         shape = RoundedCornerShape(16.dp),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
@@ -192,6 +222,47 @@ private fun PrimaryAction(text: String, onClick: () -> Unit, enabled: Boolean = 
         if (reservedLabels.isEmpty()) Text(text, textAlign = TextAlign.Center)
         else StableResultText(text, reservedLabels, LocalContentColor.current,
             LocalTextStyle.current.copy(textAlign = TextAlign.Center))
+    }
+}
+
+@Composable
+private fun HomeBrandHeader(subtitle: String) {
+    val barHeights = remember { listOf(14, 36, 54, 30, 44, 20) }
+    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 136.dp).clip(RoundedCornerShape(22.dp))) {
+        val tile = (maxWidth * .24f).coerceIn(44.dp, 82.dp)
+        Canvas(Modifier.matchParentSize()) {
+            val side = tile.toPx()
+            val center = Offset(size.width - 24.dp.toPx() - side / 2, size.height * .48f)
+            drawRect(Brush.radialGradient(
+                0f to Color(0xff674899), .46f to Color(0xff473063), .96f to Color(0xff2d203f),
+                center = center, radius = size.width * .95f,
+            ))
+            val spacing = 16.dp.toPx()
+            for (ring in 1..(size.maxDimension / spacing).toInt() + 2) {
+                val rx = ring * spacing
+                val ry = rx * .82f
+                drawOval(Color(0x30d7b7ff), center - Offset(rx, ry), Size(2 * rx, 2 * ry),
+                    style = Stroke(1.dp.toPx()))
+            }
+            rotate(-7f, center) {
+                val origin = center - Offset(side / 2, side / 2)
+                val corner = CornerRadius(side * .32f)
+                drawRoundRect(Ink.Ground, origin, Size(side, side), corner)
+                drawRoundRect(Ink.Highlight.copy(alpha = .5f), origin, Size(side, side), corner, style = Stroke(1.dp.toPx()))
+                val unit = side * 1.1f / 108f
+                barHeights.forEachIndexed { i, height ->
+                    val bar = Size(6 * unit, height * unit)
+                    val x = center.x + (29 + 10 * i - 54) * unit
+                    drawRoundRect(Ink.Highlight, Offset(x - bar.width / 2, center.y - bar.height / 2),
+                        bar, CornerRadius(bar.width / 2))
+                }
+            }
+        }
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, end = tile + 36.dp, top = 16.dp, bottom = 16.dp)) {
+            Text("TunePrint", style = MaterialTheme.typography.headlineLarge.copy(letterSpacing = (-1.8).sp),
+                color = Ink.Text, modifier = Modifier.semantics { heading() })
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = Ink.Text)
+        }
     }
 }
 
@@ -217,23 +288,7 @@ fun HomeScreen(
         }
     }
     Screen(compact = true) {
-        Box(Modifier.fillMaxWidth().heightIn(min = 136.dp)
-            .clip(RoundedCornerShape(22.dp)).background(Ink.Surface), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.matchParentSize()) {
-                val center = Offset(size.width * .92f, size.height * .83f)
-                for (i in 1..12) {
-                    drawCircle(Ink.Highlight.copy(alpha = if (i % 4 == 0) .25f else .09f),
-                        radius = i * 13.dp.toPx(), center = center, style = Stroke(1.dp.toPx()))
-                }
-                drawCircle(Ink.Violet, 12.dp.toPx(), center)
-                drawCircle(Ink.Ground, 3.dp.toPx(), center)
-            }
-            Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("TunePrint", style = MaterialTheme.typography.headlineLarge, color = Ink.Text,
-                    modifier = Modifier.semantics { heading() })
-                Text(heading, style = MaterialTheme.typography.bodyLarge, color = Ink.Muted)
-            }
-        }
+        HomeBrandHeader(heading)
         OutlinedTextField(
             value = nickname, onValueChange = { onNicknameChange(it.take(20)) },
             label = { Text("Twój nick") }, singleLine = true,
@@ -294,7 +349,7 @@ fun JoinRoomScreen(
                     focus.clearFocus()
                     keyboard?.hide()
                     onSelectRoom(room.code)
-                }, shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(20.dp),
+                }, enabled = canJoin, shape = RoundedCornerShape(16.dp), contentPadding = PaddingValues(20.dp),
                     modifier = Modifier.fillMaxWidth().panelMotion(index + 1)) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(room.hostName, color = Ink.Text, style = MaterialTheme.typography.titleLarge)
@@ -340,6 +395,7 @@ fun LobbyScreen(
     modeLabel: String? = null,
     onShare: (() -> Unit)? = null,
     ownerHintsAvailable: Boolean = true,
+    roundDurationMs: Long = 15_000,
     modeControl: @Composable () -> Unit = {},
 ) {
     Screen(footer = {
@@ -359,56 +415,46 @@ fun LobbyScreen(
         }
         val roundLimit = maxRounds.coerceAtLeast(1)
         var settingsOpen by rememberSaveable(roomCode) { mutableStateOf(false) }
-        Text(listOfNotNull(modeLabel, "$roundCount ${roundNoun(roundCount)}", "15 s").joinToString("  ·  "), color = Ink.Muted,
+        Text(listOfNotNull(modeLabel, "$roundCount ${roundNoun(roundCount)}", "${roundDurationMs / 1000} s").joinToString("  ·  "), color = Ink.Muted,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-        if (isHost) OutlinedButton(onClick = { settingsOpen = !settingsOpen },
+        if (isHost) OutlinedButton(onClick = { settingsOpen = true },
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text(if (settingsOpen) "Zwiń ustawienia" else "Ustawienia gry", color = Ink.Text)
+            Text("Ustawienia gry", color = Ink.Text)
         }
         if (isHost && settingsOpen) {
-            modeControl()
-            Row(Modifier.fillMaxWidth().panelMotion(1), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { onRoundCountChange((roundCount - 1).coerceIn(1, roundLimit)) },
-                    enabled = roundCount > 1, modifier = Modifier.size(48.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink.Text), contentPadding = PaddingValues(0.dp)) {
-                    Text("−", fontSize = 24.sp)
-                }
-                StableResultText("$roundCount ${roundNoun(roundCount)}", (1..roundLimit).map { "$it ${roundNoun(it)}" },
-                    Ink.Text, MaterialTheme.typography.bodyLarge.copy(textAlign = TextAlign.Center, fontFeatureSettings = "tnum"),
-                    Modifier.weight(1f))
-                OutlinedButton(onClick = { onRoundCountChange((roundCount + 1).coerceIn(1, roundLimit)) },
-                    enabled = roundCount < roundLimit, modifier = Modifier.size(48.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink.Text), contentPadding = PaddingValues(0.dp)) {
-                    Text("+", fontSize = 24.sp)
-                }
-            }
-            Row(Modifier.fillMaxWidth().panelMotion(2), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { onCapacityChange((capacity - 1).coerceIn(3, 8)) },
-                    enabled = capacity > maxOf(3, players.size), modifier = Modifier.size(48.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink.Text), contentPadding = PaddingValues(0.dp)) {
-                    Text("−", fontSize = 24.sp)
-                }
-                StableResultText("Limit: $capacity ${if (capacity in 3..4) "osoby" else "osób"}",
-                    (3..8).map { "Limit: $it ${if (it in 3..4) "osoby" else "osób"}" },
-                    Ink.Text, MaterialTheme.typography.bodyLarge.copy(textAlign = TextAlign.Center, fontFeatureSettings = "tnum"),
-                    Modifier.weight(1f))
-                OutlinedButton(onClick = { onCapacityChange((capacity + 1).coerceIn(3, 8)) },
-                    enabled = capacity < 8, modifier = Modifier.size(48.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink.Text), contentPadding = PaddingValues(0.dp)) {
-                    Text("+", fontSize = 24.sp)
+            Dialog(onDismissRequest = { settingsOpen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                Surface(Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(max = 720.dp).fillMaxHeight(.94f),
+                    color = Ink.Surface, shape = RoundedCornerShape(24.dp)) {
+                    Column(Modifier.padding(horizontal = 18.dp, vertical = 12.dp)) {
+                        Text("Ustawienia gry", modifier = Modifier.padding(vertical = 8.dp).semantics { heading() },
+                            style = MaterialTheme.typography.headlineSmall, color = Ink.Text)
+                        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            modeControl()
+                            SettingsStepper("Liczba rund", roundCount, 1..roundLimit, onRoundCountChange)
+                            SettingsStepper("Limit graczy", capacity, maxOf(3, players.size)..8, onCapacityChange)
+                            val interactions = remember { MutableInteractionSource() }
+                            Row(Modifier.fillMaxWidth().actionSurface(interactions, RoundedCornerShape(14.dp),
+                                Ink.Raised, Ink.ControlOutline, enabled = ownerHintsAvailable)
+                                .toggleable(value = ownerHintsAvailable && showOwnerCount, enabled = ownerHintsAvailable,
+                                    role = Role.Switch, interactionSource = interactions, indication = ripple(color = Ink.Ground),
+                                    onValueChange = onShowOwnerCountChange)
+                                .heightIn(min = 56.dp).padding(horizontal = 14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                                    Text("Pokaż liczbę playlist", color = if (ownerHintsAvailable) Ink.Text else Ink.Muted)
+                                    Text("W trybie Właściciele", color = Ink.Muted, style = MaterialTheme.typography.labelSmall)
+                                }
+                                Switch(checked = ownerHintsAvailable && showOwnerCount, enabled = ownerHintsAvailable, onCheckedChange = null)
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        PrimaryAction("Gotowe", { settingsOpen = false }, true)
+                    }
                 }
             }
         }
-        if (ownerHintsAvailable && isHost && settingsOpen) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).panelMotion(2)
-                .toggleable(value = showOwnerCount, role = Role.Switch, onValueChange = onShowOwnerCountChange),
-                horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Pokaż liczbę playlist", modifier = Modifier.weight(1f))
-                Switch(checked = showOwnerCount, onCheckedChange = null)
-            }
-        } else if (ownerHintsAvailable && showOwnerCount) {
+        if (!isHost && ownerHintsAvailable && showOwnerCount) {
             Text("Liczba playlist: widoczna", color = Ink.Muted, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().panelMotion(2))
         }
@@ -417,12 +463,11 @@ fun LobbyScreen(
         val lobbySlots = List(capacity) { index -> players.getOrNull(index) ?: UiPlayer("waiting-$index", "Czekamy") }
         PlayerGrid(lobbySlots) { player, index ->
             val waiting = index >= players.size
-            val cardAlpha by animateFloatAsState(if (waiting) .5f else 1f, tween(180), label = "lobby-slot-$index")
-            Surface(color = Ink.Surface, shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().panelMotion(index + 2).alpha(cardAlpha)) {
+            Surface(color = Ink.Surface, contentColor = if (waiting) Ink.Muted else Ink.Text, shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().panelMotion(index + 2)) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Avatar(if (waiting) "…" else player.name, 36)
+                    Avatar(if (waiting) "" else player.name, 36)
                     AnimatedContent(targetState = player.name, modifier = Modifier.weight(1f),
                         transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
                         label = "lobby-name-$index") { name ->
@@ -434,6 +479,25 @@ fun LobbyScreen(
     }
 }
 
+@Composable
+private fun SettingsStepper(label: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Ink.Raised)
+        .heightIn(min = 60.dp).padding(start = 14.dp, end = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), color = Ink.Text, style = MaterialTheme.typography.titleSmall)
+        OutlinedIconButton(onClick = { onChange(value - 1) }, enabled = value > range.first,
+            border = BorderStroke(1.dp, Ink.ControlOutline)) {
+            TablerIcon(Tabler.Minus, "Zmniejsz: $label", Modifier.size(19.dp))
+        }
+        Text(value.toString(), Modifier.widthIn(min = 24.dp), textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"))
+        OutlinedIconButton(onClick = { onChange(value + 1) }, enabled = value < range.last,
+            border = BorderStroke(1.dp, Ink.ControlOutline)) {
+            TablerIcon(Tabler.Plus, "Zwiększ: $label", Modifier.size(19.dp))
+        }
+    }
+}
+
 private fun roundNoun(count: Int): String = when (count) {
     1 -> "runda"
     in 2..4 -> "rundy"
@@ -441,7 +505,7 @@ private fun roundNoun(count: Int): String = when (count) {
 }
 
 @Composable
-fun CountdownScreen(round: Int, totalRounds: Int, count: Int) {
+fun CountdownScreen(round: Int, totalRounds: Int, count: Int, onLeave: (() -> Unit)? = null) {
     val fontScale = LocalDensity.current.fontScale
     Surface(color = Ink.Ground, modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(24.dp)) {
@@ -457,9 +521,15 @@ fun CountdownScreen(round: Int, totalRounds: Int, count: Int) {
                             lineHeight = (numberSize * 1.1f).sp, fontWeight = FontWeight.Black, color = Ink.Text)
                     }
                 }
+                LeaveButton(onLeave)
             }
         }
     }
+}
+
+@Composable
+private fun LeaveButton(onLeave: (() -> Unit)?) {
+    if (onLeave != null) TextButton(onClick = onLeave, modifier = Modifier.fillMaxWidth()) { Text("Opuść pokój") }
 }
 
 @Composable
@@ -473,6 +543,11 @@ fun RoundScreen(
     question: String = "Czyj to utwór?",
     textAnswer: String? = null,
     onTextChange: (String) -> Unit = {},
+    volume: Float = 1f,
+    onVolumeChange: ((Float) -> Unit)? = null,
+    onVolumeChangeFinished: () -> Unit = {},
+    onLeave: (() -> Unit)? = null,
+    roundDurationMs: Long = 15_000,
 ) {
     val seconds = ceil(remainingMillis.coerceAtLeast(0) / 1000.0).toInt()
     Screen(compact = true, footer = {
@@ -495,10 +570,20 @@ fun RoundScreen(
                 modifier = Modifier.widthIn(min = 72.dp), textAlign = TextAlign.End, maxLines = 1,
                 style = TextStyle(fontFeatureSettings = "tnum"), color = if (seconds <= 5) Ink.Red else Ink.Text)
         }
-        LinearProgressIndicator(progress = { (remainingMillis / 15000f).coerceIn(0f, 1f) },
+        LinearProgressIndicator(progress = { (remainingMillis / roundDurationMs.toFloat()).coerceIn(0f, 1f) },
             modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).panelMotion(1),
             color = if (seconds <= 5) Ink.Red else Ink.Highlight, trackColor = Ink.Raised)
         AudioWaveform(audioLevels, Modifier.fillMaxWidth().height(48.dp).panelMotion(2))
+        if (onVolumeChange != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Głośność", color = Ink.Muted, style = MaterialTheme.typography.labelLarge)
+                Slider(value = volume, onValueChange = onVolumeChange, onValueChangeFinished = onVolumeChangeFinished,
+                    modifier = Modifier.weight(1f).semantics { contentDescription = "Głośność fragmentu" })
+                Text("${(volume * 100).roundToInt()}%", color = Ink.Muted, textAlign = TextAlign.End,
+                    modifier = Modifier.widthIn(min = 40.dp), style = MaterialTheme.typography.labelLarge)
+            }
+        }
         if (textAnswer != null) {
             val keyboard = LocalSoftwareKeyboardController.current
             val focus = LocalFocusManager.current
@@ -520,48 +605,50 @@ fun RoundScreen(
             players.forEach { player ->
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(if (player.answered) "✓" else "—", color = if (player.answered) Ink.Highlight else Ink.Muted)
+                    TablerIcon(if (player.answered) Tabler.Check else Tabler.Dots,
+                        if (player.answered) "Odpowiedź oddana" else "Oczekuje",
+                        modifier = Modifier.size(20.dp), tint = if (player.answered) Ink.Highlight else Ink.Muted)
                     Text(player.name, color = Ink.Muted, style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+        }
+        LeaveButton(onLeave)
+    }
+}
+
+@Composable
+internal fun SelectionTile(
+    selected: Boolean,
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+    padding: PaddingValues = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+    content: @Composable () -> Unit,
+) {
+    val interactions = remember { MutableInteractionSource() }
+    Row(Modifier.fillMaxWidth().actionSurface(interactions, RoundedCornerShape(14.dp),
+        if (selected) Ink.Raised else Ink.Ground, if (selected) Ink.ControlOutline else Ink.Muted, enabled)
+        .toggleable(selected, enabled = enabled, role = Role.Checkbox, interactionSource = interactions,
+            indication = ripple(color = Ink.Highlight), onValueChange = onToggle)
+        .heightIn(min = 52.dp).padding(padding),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { content() }
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            if (selected) TablerIcon(Tabler.Check, tint = Ink.Highlight)
         }
     }
 }
 
 @Composable
 private fun OwnerChoices(players: List<UiPlayer>, selectedPlayerIds: Set<String>, onToggle: (String) -> Unit, enabled: Boolean) {
-    // Two equal tiles + 12dp gap fill the width; text can grow and wrap.
-    val textMeasurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val nameStyle = MaterialTheme.typography.labelLarge.copy(fontSize = 20.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val nameWidth = with(density) { (((maxWidth - 12.dp) / 2) - 24.dp).roundToPx().coerceAtLeast(1) }
-        val nameLines = players.maxOfOrNull { player ->
-            textMeasurer.measure(AnnotatedString(player.name), style = nameStyle,
-                constraints = Constraints(maxWidth = nameWidth)).lineCount
-        } ?: 1
-        PlayerGrid(players) { player, index ->
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        players.forEach { player ->
             val chosen = player.id in selectedPlayerIds
-            OutlinedButton(
-                onClick = { onToggle(player.id) }, enabled = enabled,
-                shape = RoundedCornerShape(20.dp),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = if (chosen) Ink.Violet else Ink.Surface,
-                    contentColor = if (chosen) Color.White else Ink.Text,
-                    disabledContainerColor = if (chosen) Ink.Violet else Ink.Surface,
-                    disabledContentColor = if (chosen) Color.White else Ink.Muted,
-                ),
-                border = androidx.compose.foundation.BorderStroke(if (chosen) 2.dp else 1.dp,
-                    if (chosen) Ink.Highlight else Ink.Muted.copy(alpha = .6f)),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 132.dp).panelMotion(index + 2).semantics { selected = chosen },
-                contentPadding = PaddingValues(12.dp),
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Avatar(player.name)
-                    Text(player.name, style = nameStyle, minLines = nameLines, maxLines = nameLines, textAlign = TextAlign.Center)
-                    Text("Wybrano", style = MaterialTheme.typography.bodyMedium,
-                        modifier = if (chosen) Modifier else Modifier.alpha(0f).clearAndSetSemantics { })
+            SelectionTile(chosen, enabled, { onToggle(player.id) }) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Avatar(player.name, size = 30)
+                    Text(player.name, color = if (enabled || chosen) Ink.Text else Ink.Muted,
+                        style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
@@ -583,7 +670,8 @@ fun ResultsScreen(
         revealScores = true
     }
     val easeInOut = CubicBezierEasing(.42f, 0f, .58f, 1f)
-    val ranking = players.sortedByDescending { if (revealScores) it.score else previousScores.getValue(it.id) }
+    val ranking = if (players.all { it.place != null }) players.sortedBy { it.place }
+        else players.sortedByDescending { if (revealScores) it.score else previousScores.getValue(it.id) }
     Screen(scrollable = false, footer = {
         if (isFinal) {
             PrimaryAction(if (canReplay) "Zagraj ponownie" else "Czekamy na gospodarza", onReplay, canReplay)
@@ -616,7 +704,7 @@ fun ResultsScreen(
                     animationSpec = tween(700, easing = easeInOut), label = "score-${player.id}",
                 )
                 val targetScore = if (revealScores) player.score else previousScores.getValue(player.id)
-                val rank = ranking.indexOfFirst { (if (revealScores) it.score else previousScores.getValue(it.id)) == targetScore }
+                val rank = player.place?.minus(1) ?: ranking.indexOfFirst { (if (revealScores) it.score else previousScores.getValue(it.id)) == targetScore }
                 ResultRow(player, rank, showAnswer = true, roster = players, displayedScore = score, showReadyStatus = !isFinal,
                     modifier = Modifier.animateItem(
                         fadeInSpec = null, placementSpec = tween(700, easing = easeInOut), fadeOutSpec = null,
@@ -693,17 +781,21 @@ private fun PlayerGrid(players: List<UiPlayer>, tile: @Composable (UiPlayer, Int
     }
 }
 
+internal expect fun avatarInitial(name: String): String
+
 @Composable
 private fun Avatar(name: String, size: Int = 44) {
     Box(Modifier.size(size.dp).background(Ink.Raised, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-        Text(name.trim().firstOrNull()?.uppercase() ?: "?", color = Ink.Text, fontWeight = FontWeight.ExtraBold, fontSize = (size * .45f / LocalDensity.current.fontScale).sp)
+        if (name.isBlank()) TablerIcon(Tabler.Dots, modifier = Modifier.size((size * .55f).dp), tint = Ink.Muted)
+        else Text(avatarInitial(name.trim()), color = Ink.Text, fontWeight = FontWeight.ExtraBold, fontSize = (size * .45f / LocalDensity.current.fontScale).sp)
     }
 }
 
 @Composable
-private fun AudioWaveform(levels: List<Float>, modifier: Modifier = Modifier) {
+internal fun AudioWaveform(levels: List<Float>, modifier: Modifier = Modifier) {
     val barCount = 24
-    val heights = (0 until barCount).map { index ->
+    val scale = androidx.compose.runtime.rememberCoroutineScope().coroutineContext[androidx.compose.ui.MotionDurationScale]
+    val heights = if (scale?.scaleFactor == 0f) List(barCount) { 0f } else (0 until barCount).map { index ->
         val target = if (levels.isEmpty()) 0f else levels[(index * levels.size / barCount).coerceAtMost(levels.lastIndex)].coerceIn(0f, 1f)
         val height by animateFloatAsState(targetValue = target, animationSpec = tween(100), label = "audio-bar-$index")
         height

@@ -1,0 +1,169 @@
+/* These groupings preserve the native single-column flow on small screens. */
+.room-directory, .directory-top, .join-entry, .lobby-info, .lobby-roster {
+    display: contents;
+}
+.directory-top h2 { display: none; }
+.room-card { min-width: 0; overflow-wrap: anywhere; }
+.room-card span { display: block; }
+
+@media (min-width: 900px) {
+    #view:has(.home-brand), #view:has(.join-title), #view:has(.lobby-title) {
+        display: grid;
+        grid-template-columns: minmax(0, 1.26fr) minmax(320px, 1fr);
+        align-content: start;
+        column-gap: clamp(24px, 3.2vw, 48px);
+        row-gap: 20px;
+    }
+    #view:has(.home-brand) {
+        grid-template-areas: "brand library" "nick profile" "actions .";
+        grid-template-rows: auto auto auto;
+    }
+    .home-brand {
+        grid-area: brand;
+        min-height: clamp(250px, 24vw, 325px);
+        text-align: left;
+        padding: clamp(24px, 3vw, 42px);
+        overflow: hidden;
+    }
+    .home-brand .soundprint::before { width: min(30%, 138px); }
+    .join-title, .lobby-title {
+        text-align: left;
+        font-size: clamp(36px, 3.4vw, 52px);
+        line-height: 1.08;
+        letter-spacing: -.045em;
+    }
+    .home-brand p { font-size: 18px; margin-top: 6px; }
+    .home-nick { grid-area: nick; }
+    .home-actions { grid-area: actions; grid-template-columns: repeat(2, minmax(0,1fr)); }
+    .home-actions button { min-height: 52px; }
+    .home-library, .room-directory, .join-entry, .lobby-roster, .lobby-info {
+        background: var(--surface);
+        border: 1px solid var(--raised);
+        border-radius: 24px;
+        align-self: start;
+        min-width: 0;
+        padding: clamp(20px, 2.3vw, 32px);
+    }
+    .home-library { grid-area: library; }
+    #view:has(.join-title) { grid-template-areas: "title title" "directory entry"; }
+    .join-title, .lobby-title { grid-area: title; }
+    .room-directory, .join-entry, .lobby-info, .lobby-roster { display: grid; gap: 20px; }
+    .room-directory { grid-area: directory; }
+    .directory-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .directory-top h2 { display: block; }
+    .directory-top #list { font-size: 14px; padding-inline: 16px; }
+    .room-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border-color: var(--raised); }
+    .room-card:hover { border-color: var(--highlight); }
+    .room-card strong { overflow-wrap: anywhere; }
+    .room-card span { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .join-entry { grid-area: entry; }
+    .join-entry input { font-size: 22px; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+    #view:has(.lobby-title) { grid-template-areas: "title title" "roster info"; }
+    .lobby-roster { grid-area: roster; }
+    .lobby-info { grid-area: info; }
+    .lobby-roster .roster-count { text-align: left; font-weight: 700; font-size: 22px; color: var(--text); }
+    .lobby-roster .slot { background: var(--ground); min-width: 0; }
+    .lobby-roster .slot.waiting { background: transparent; border: 1px dashed var(--outline); }
+    .lobby-roster .actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .lobby-roster #start { width: min(100%, 17.5rem); min-height: 48px; }
+    .lobby-info .code-card { background: var(--ground); padding: 20px; }
+    .lobby-info #room-code { color: var(--highlight); font-size: clamp(40px,4vw,60px); }
+}
+
+.lobby-info .room-rules { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin: 0; }
+.room-rules dt { color: var(--muted); font-size: 13px; }
+.room-rules dd { margin: 2px 0 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+.lobby-info #settings { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.lobby-roster .grid { grid-auto-rows: 68px; block-size: 148px; align-content: start; overflow-y: auto; scrollbar-gutter: stable; }
+.lobby-roster .slot { min-width: 0; }
+#lobby-settings { width: min(640px, calc(100% - 24px)); height: min(612px, calc(100dvh - 24px)); --settings-outline: var(--outline, #897a9b); }
+#lobby-settings .dialog-head { padding: 14px 22px 12px; }
+#lobby-settings .dialog-head h2 { font-weight: 850; letter-spacing: -.035em; }
+#lobby-settings .dialog-body { flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 18px 22px; }
+#lobby-settings .dialog-body > * { flex: none; }
+#lobby-settings .settings-groups { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; margin-bottom: 6px; }
+#lobby-settings fieldset { margin: 0; padding: 0; }
+#lobby-settings legend { padding: 0; margin-bottom: 8px; font-weight: 800; }
+#lobby-settings .settings-option, #lobby-settings .stepper, #lobby-settings .owner-hint {
+    position: relative; display: flex; align-items: center; justify-content: space-between; width: 100%;
+    gap: 10px; min-height: 52px; padding: 10px 14px; border-radius: 15px;
+    background: var(--ground); border: 1px solid var(--settings-outline);
+}
+#lobby-settings .settings-option + .settings-option { margin-top: 6px; }
+#lobby-settings .settings-option, #lobby-settings .owner-hint { cursor: pointer; }
+#lobby-settings .settings-option, #lobby-settings .choice-indicator, #lobby-settings .settings-switch {
+    transition: background-color .14s, border-color .14s, color .14s, transform .12s;
+}
+#lobby-settings .settings-option .option-name, #lobby-settings .owner-hint > span:first-child {
+    font-size: 1rem; color: var(--text); line-height: 1.28; font-weight: 700;
+}
+#lobby-settings .settings-option input, #lobby-settings .owner-hint input {
+    position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0;
+    opacity: 0; cursor: inherit;
+}
+@media (hover: hover) {
+    #lobby-settings .settings-option:hover, #lobby-settings .owner-hint:not(:has(:disabled)):hover { border-color: var(--muted); background: var(--raised); }
+    #lobby-settings .stepper button:not(:disabled):hover { border-color: var(--highlight); }
+}
+#lobby-settings .settings-option:has(:checked) { background: #39294c; border-color: var(--highlight); }
+#lobby-settings .settings-option:has(:focus-visible), #lobby-settings .owner-hint:has(:focus-visible) {
+    outline: 2px solid var(--text); outline-offset: 1px;
+}
+#lobby-settings .choice-indicator {
+    display: grid; place-items: center; flex: none; width: 21px; height: 21px; border-radius: 50%;
+    border: 1.5px solid var(--muted);
+}
+#lobby-settings .choice-indicator svg { visibility: hidden; width: 15px; height: 15px; stroke-width: 3; }
+#lobby-settings :checked ~ .choice-indicator { background: var(--highlight); border-color: var(--highlight); color: var(--ground); }
+#lobby-settings :checked ~ .choice-indicator svg { visibility: visible; }
+#lobby-settings .stepper { margin: 0; padding-block: 4px; padding-inline-end: 6px; font-weight: 700; }
+#lobby-settings .stepper > div { display: flex; align-items: center; gap: 3px; }
+#lobby-settings .stepper button {
+    display: grid; place-items: center; width: 44px; height: 44px; min-height: 44px;
+    border: 1px solid var(--settings-outline); border-radius: 12px; background: var(--raised); color: var(--highlight);
+}
+#lobby-settings .stepper button:disabled { color: var(--muted); }
+#lobby-settings output { min-width: 3ch; text-align: center; font-variant-numeric: tabular-nums; }
+#lobby-settings .owner-hint { min-height: 58px; }
+#lobby-settings .owner-hint small { display: block; color: var(--muted); font-weight: 500; }
+#lobby-settings .owner-hint:has(:disabled) { cursor: default; }
+#lobby-settings .owner-hint:has(:disabled) > span:first-child { color: var(--muted); }
+#lobby-settings .settings-switch {
+    width: 40px; height: 24px; padding: 3px; border-radius: 16px; flex: none;
+    border: 1px solid var(--muted); background: var(--raised);
+}
+#lobby-settings .settings-switch::after {
+    content: ""; display: block; width: 16px; height: 16px; border-radius: 50%;
+    background: var(--muted); transition: transform .14s;
+}
+#lobby-settings :checked + .settings-switch { background: var(--highlight); border-color: var(--highlight); }
+#lobby-settings :checked + .settings-switch::after { background: var(--ground); transform: translateX(16px); }
+#lobby-settings :disabled + .settings-switch { opacity: .5; }
+#lobby-settings .settings-message { color: var(--error); }
+#lobby-settings .settings-footer { flex: none; padding: 12px 22px 16px; border-top: 1px solid var(--raised); }
+#lobby-settings .settings-footer button { min-height: 48px; }
+@media (max-width: 570px) {
+    #lobby-settings { height: min(810px, calc(100dvh - 24px)); }
+    #lobby-settings .settings-groups { grid-template-columns: 1fr; gap: 14px; }
+    #lobby-settings .dialog-body { padding: 14px; }
+    #lobby-settings .dialog-head, #lobby-settings .settings-footer { padding-inline: 14px; }
+}
+@media (hover: hover) {
+    #lobby-settings .settings-option:has(:checked):hover { box-shadow: inset 0 0 0 1px var(--highlight); }
+}
+#lobby-settings .settings-option:active, #lobby-settings .owner-hint:not(:has(:disabled)):active {
+    transform: scale(.99); box-shadow: inset 0 0 0 1px var(--highlight);
+}
+@media (forced-colors: active) {
+    #lobby-settings .choice-indicator, #lobby-settings .settings-switch { border-color: ButtonText; }
+    #lobby-settings :checked ~ .choice-indicator svg { color: Highlight; }
+    #lobby-settings .settings-switch::after { background: ButtonText; forced-color-adjust: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    #lobby-settings .settings-option:active, #lobby-settings .owner-hint:not(:has(:disabled)):active { transform: none; }
+    #lobby-settings .settings-switch::after, #lobby-settings .settings-option,
+    #lobby-settings .choice-indicator, #lobby-settings .settings-switch { transition-duration: 0s; }
+}
+@media (max-width: 380px) {
+    .lobby-roster #start { min-height: 72px; }
+}

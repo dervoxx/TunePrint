@@ -1,5 +1,8 @@
+import java.security.MessageDigest
+
 plugins {
     kotlin("jvm")
+    kotlin("plugin.serialization")
     application
 }
 
@@ -14,6 +17,38 @@ java {
 
 application {
     mainClass.set("pl.tuneprint.server.ServerKt")
+}
+
+val spotifyClientId = rootProject.extra["tuneprintSpotifyClientId"] as String
+tasks.distZip { dependsOn(":checkPlayerConfiguration") }
+tasks.distTar { dependsOn(":checkPlayerConfiguration") }
+
+val composeDistribution = project(":composeApp").layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
+
+tasks.processResources {
+    dependsOn(":composeApp:wasmJsBrowserDistribution")
+    from(composeDistribution) {
+        include("composeResources/**")
+        into("web")
+    }
+    from(composeDistribution) {
+        into("web/compose")
+        include("*.wasm", "*.js", "*.LICENSE.txt")
+    }
+    inputs.property("spotifyClientId", spotifyClientId)
+    val assets = layout.projectDirectory.dir("src/main/resources/web").asFile
+    val version by lazy {
+        val digest = MessageDigest.getInstance("SHA-256")
+        assets.listFiles().orEmpty().sortedBy { it.name }.forEach { digest.update(it.readBytes()) }
+        composeDistribution.get().asFile.listFiles().orEmpty().filter { it.extension == "js" }.sortedBy { it.name }.forEach { digest.update(it.readBytes()) }
+        digest.digest().take(8).joinToString("") { "%02x".format(it) }
+    }
+    filesMatching(listOf("web/index.html", "web/app.js")) {
+        filter { it.replace("__WEB_VERSION__", version) }
+    }
+    filesMatching("web/index.html") {
+        filter { it.replace("__SPOTIFY_CLIENT_ID__", spotifyClientId) }
+    }
 }
 
 dependencies {

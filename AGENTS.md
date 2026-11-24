@@ -1,5 +1,6 @@
 # TunePrint
 
+- Każdą nową funkcję dla gracza wdrażaj i weryfikuj na Androidzie oraz w WWW. Współdziel komponenty i logikę, gdzie to możliwe.
 - Minimum plików, folderów i zależności. Bez pustych modułów i rozwiązań na zapas.
 - Dokumentacja w `docs/`: krótko, prosto, bez powtarzania informacji.
 - Commity po angielsku, w konwencji Conventional Commits: `feat:`, `fix:`, `chore:`, `docs:`, `refactor:`, `test:` itd.

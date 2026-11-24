@@ -47,6 +47,7 @@ secrets/
 /docs/.local/
 /data/
 /tmp/
+__pycache__/
 *.log
 *.hprof
 *.tmp

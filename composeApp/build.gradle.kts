@@ -1,5 +1,4 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import java.util.Properties
 
 plugins {
     kotlin("multiplatform")
@@ -8,7 +7,18 @@ plugins {
     id("com.android.application")
 }
 
+compose.resources {
+    packageOfResClass = "pl.tuneprint.resources"
+}
+
 kotlin {
+    @OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+    wasmJs {
+        browser {
+            commonWebpackConfig { outputFileName = "tuneprint-podium.js" }
+        }
+        binaries.executable()
+    }
     androidTarget {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
@@ -18,6 +28,11 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(compose.material3)
+            implementation(compose.components.resources)
+        }
+        wasmJsMain.dependencies {
+            // Compile the viewport against the same UI runtime brought in by Compose resources.
+            implementation(compose.ui)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
@@ -36,13 +51,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        val localConfig = providers.fileContents(rootProject.layout.projectDirectory.file("local.properties"))
-            .asText.map { text -> Properties().apply { text.reader().use(::load) }.getProperty("spotifyClientId", "") }
-        val spotifyClientId = providers.gradleProperty("spotifyClientId")
-            .orElse(providers.environmentVariable("SPOTIFY_CLIENT_ID")).orElse(localConfig).orNull.orEmpty()
-        require(spotifyClientId.isEmpty() || spotifyClientId.matches(Regex("[a-zA-Z0-9]{32}"))) {
-            "Expected a 32-character Spotify Client ID"
-        }
+        val spotifyClientId = rootProject.extra["tuneprintSpotifyClientId"] as String
         resValue("string", "spotify_client_id", spotifyClientId)
         applicationId = "pl.tuneprint"
         minSdk = 24
@@ -56,3 +65,5 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(":checkPlayerConfiguration") }

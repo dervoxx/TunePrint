@@ -1,0 +1,38 @@
+name: TunePrint
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      SPOTIFY_CLIENT_ID: ${{ vars.SPOTIFY_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build and test Android, server and web
+        run: ./gradlew checkPlayerConfiguration :composeApp:testDebugUnitTest :server:test :composeApp:assembleDebug :server:distZip
+      - name: Verify Spotify configuration in packaged clients
+        shell: bash
+        run: |
+          apk=composeApp/build/outputs/apk/debug/composeApp-debug.apk
+          aapt2=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort -V | tail -1)
+          "$aapt2" dump resources "$apk" > "$RUNNER_TEMP/android-resources.txt"
+          grep -Fq "$SPOTIFY_CLIENT_ID" "$RUNNER_TEMP/android-resources.txt"
+          unzip -p server/build/distributions/server.zip server/lib/server.jar > "$RUNNER_TEMP/server.jar"
+          unzip -p "$RUNNER_TEMP/server.jar" web/index.html > "$RUNNER_TEMP/index.html"
+          grep -Fq "name=\"spotify-client\" content=\"$SPOTIFY_CLIENT_ID\"" "$RUNNER_TEMP/index.html"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tuneprint-${{ github.sha }}
+          path: |
+            composeApp/build/outputs/apk/debug/*.apk
+            server/build/distributions/*.zip
+            composeApp/build/test-results/testDebugUnitTest/
+            server/build/test-results/test/

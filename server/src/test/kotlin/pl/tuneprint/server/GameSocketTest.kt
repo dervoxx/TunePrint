@@ -25,7 +25,7 @@ class GameSocketTest {
         val now = AtomicLong(0)
         val accountFile = java.nio.file.Files.createTempDirectory("tp-stats").resolve("accounts.json")
         val accounts = Accounts(accountFile)
-        val token = accounts.login(SpotifyUser("account-1", "Ada", null)).token!!
+        val token = accounts.loginVerifiedStatsFm(StatsFmIdentity("account-1", "Ada")).token!!
         val games = GameServer(now::get, accounts)
         application { gameServer(games, AppleCatalog { recording.takeIf { _ -> it == importedTrack } }) }
         val client = createClient { install(WebSockets) }
@@ -45,7 +45,7 @@ class GameSocketTest {
                 assertEquals(listOf(importedTrack.id), keys)
                 peer.command(ClientCommand("join", name = "Gość", code = code, catalogKeys = keys))
                 assertEquals("Zaloguj się ponownie do TunePrint.", peer.until { true }.message)
-                peer.command(ClientCommand("join", name = "Gość ${i + 1}", accountToken = accounts.login(SpotifyUser("peer-$i", "Peer", null)).token, code = code, catalogKeys = keys))
+                peer.command(ClientCommand("join", name = "Gość ${i + 1}", accountToken = accounts.loginVerifiedStatsFm(StatsFmIdentity("peer-$i", "Peer")).token, code = code, catalogKeys = keys))
                 peer.until { it.token != null }
             }
             host.command(ClientCommand("start"))
@@ -87,10 +87,10 @@ class GameSocketTest {
         try {
             val host = sockets.first()
             val short = importedTrack.copy(id = "B".repeat(22), title = "Short", periods = setOf(RankingPeriod.SHORT))
-            host.command(ClientCommand("create", accountToken = accounts.login(SpotifyUser("host", "Host", null)).token, name = "A", tracks = listOf(importedTrack, short)))
+            host.command(ClientCommand("create", accountToken = accounts.loginVerifiedStatsFm(StatsFmIdentity("host", "Host")).token, name = "A", tracks = listOf(importedTrack, short)))
             val admission = host.until { it.token != null }
             for ((i, guest) in sockets.drop(1).withIndex()) {
-                guest.command(ClientCommand("join", accountToken = accounts.login(SpotifyUser("peer-$i", "Peer", null)).token, name = "Guest $i", code = admission.state!!.code,
+                guest.command(ClientCommand("join", accountToken = accounts.loginVerifiedStatsFm(StatsFmIdentity("peer-$i", "Peer")).token, name = "Guest $i", code = admission.state!!.code,
                     tracks = listOf(short.copy(periods = setOf(RankingPeriod.MEDIUM)))))
                 guest.until { it.token != null }
             }

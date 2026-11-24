@@ -13,7 +13,7 @@ import kotlin.test.assertTrue
 class GameServerTest {
     private var now = 0L
     private val games = GameServer({ now }, Accounts(java.nio.file.Files.createTempDirectory("tp-game").resolve("accounts.json")))
-    private fun login() = games.accounts.login(SpotifyUser(java.util.UUID.randomUUID().toString(), "Test", null)).token
+    private fun login() = games.accounts.loginVerifiedStatsFm(StatsFmIdentity(java.util.UUID.randomUUID().toString(), "Test")).token
     private val catalog = mapOf(importedTrack.id to recording,
         "A".repeat(22) to recording.copy(key = "apple-234", title = "Drugi"))
     private val keys = catalog.keys.toList()

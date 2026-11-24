@@ -26,6 +26,7 @@ private val wire = Json { encodeDefaults = true }
 private fun secret() = url64.encodeToString(ByteArray(32).also(random::nextBytes))
 private fun form(s: String) = URLEncoder.encode(s, Charsets.UTF_8)
 internal data class StatsFmIdentity(val id: String, val name: String)
+private class MissingSpotify(val statsId: String) : IOException()
 
 internal data class StatsFmOAuth(val authorize: URI, val token: URI, val userinfo: URI, val clientId: String,
     val clientSecret: String? = null, val scope: String? = null) {
@@ -86,6 +87,11 @@ internal data class StatsFmOAuth(val authorize: URI, val token: URI, val userinf
         val id = (user["id"] as? JsonPrimitive)?.let {
             if (it.isString || it.longOrNull != null) it.contentOrNull else null
         }?.takeIf { statsHandle(it) == it } ?: throw IOException("Missing immutable provider ID")
+        val spotify = user["spotifyAuth"] as? JsonObject ?: throw MissingSpotify(id)
+        val spotifyId = (spotify["platformUserId"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+        if (spotifyId.isNullOrBlank() || spotifyId.length > 256 || spotifyId.any(Char::isISOControl) ||
+            listOf("disabled", "revoked").any { flag -> flag in spotify && spotify[flag] != JsonPrimitive(false) })
+            throw MissingSpotify(id)
         val name = sequenceOf("displayName", "display_name", "username").mapNotNull {
             (user[it] as? JsonPrimitive)?.takeIf { p -> p.isString }?.contentOrNull
         }.firstOrNull { it.isNotBlank() && it.length <= 100 && it.none(Char::isISOControl) } ?: id
@@ -150,6 +156,12 @@ private class ConnectStore(val provider: StatsFmOAuth?, val now: () -> Long) {
         return Connected(account, user.id)
     }
     @Synchronized fun cancel(receipt: String) { pending.remove(receipt) }
+    @Synchronized fun invalidateSpotifyProof(id: String) {
+        pending.values.filter { it.identity?.id == id }.forEach {
+            it.identity = null
+            it.error = HttpStatusCode.UnprocessableEntity
+        }
+    }
 }
 
 internal fun Route.statsFmConnectRoutes(accounts: Accounts, provider: StatsFmOAuth? = StatsFmOAuth.configured(),
@@ -173,7 +185,11 @@ internal fun Route.statsFmConnectRoutes(accounts: Accounts, provider: StatsFmOAu
         try {
             store.limit(request.local.remoteHost, poll)
             block()
-        } catch (e: OAuthError) { respond(e.status) }
+        } catch (e: OAuthError) {
+            if (e.status == HttpStatusCode.UnprocessableEntity)
+                respondText("Połącz aktywne konto Spotify w stats.fm, a następnie zaloguj się ponownie.", status = e.status)
+            else respond(e.status)
+        }
         catch (_: IOException) { respond(HttpStatusCode.ServiceUnavailable) }
     }
     route("/api/statsfm/connect") {
@@ -205,6 +221,13 @@ internal fun Route.statsFmConnectRoutes(accounts: Accounts, provider: StatsFmOAu
                 return@guarded
             }
             val user = try { withContext(Dispatchers.IO) { requireNotNull(provider).exchange(code, p.verifier) } }
+            catch (missing: MissingSpotify) {
+                store.invalidateSpotifyProof(missing.statsId)
+                withContext(Dispatchers.IO) { accounts.revokeStatsFmProof(missing.statsId) }
+                store.finish(p, null, HttpStatusCode.UnprocessableEntity)
+                call.returnToClient(p)
+                return@guarded
+            }
             catch (_: IOException) { null }
             catch (_: IllegalArgumentException) { null }
             finally { store.exchanges.release() }

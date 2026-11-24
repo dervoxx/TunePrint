@@ -3,69 +3,57 @@ package pl.tuneprint.server
 import io.ktor.client.request.*
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.contentType
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import pl.tuneprint.net.AccountProfile
 import pl.tuneprint.net.GameStats
 import java.nio.file.Files
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 import kotlin.test.*
 
 class AccountsTest {
-    @Test fun namedAccountsKeepIndependentPersistentIdentity() = testApplication {
-        val file = Files.createTempDirectory("tp-named").resolve("accounts.json")
+    @Test fun retiredPasswordRoutesPreserveLegacySessions() = testApplication {
+        val file = Files.createTempDirectory("tp-legacy").resolve("accounts.json")
+        val token = "a".repeat(43)
+        val digest = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+            java.security.MessageDigest.getInstance("SHA-256").digest(token.toByteArray()))
+        Files.writeString(file, """{"local-legacy":{"profile":{"name":"Marta","imageUrl":null,"stats":{"wins":3}},"sessions":{"$digest":9223372036854775807},"password":{"salt":"old","digest":"old","rounds":600000}}}""")
         val accounts = Accounts(file)
         application { routing { accountRoutes(accounts) } }
         try {
-            suspend fun auth(route: String, name: String, pass: String = "example-password") =
-                client.post("/api/account/$route") {
-                    contentType(io.ktor.http.ContentType.Application.Json)
-                    setBody("""{"name":"$name","password":"$pass"}""")
-                }
-            val spotify = accounts.login(SpotifyUser("sam", "Säm", null))
-            val registered = auth("register", "Säm")
-            assertEquals(HttpStatusCode.OK, registered.status)
-            val named = Json.decodeFromString<AccountProfile>(registered.bodyAsText())
-            assertNotEquals(spotify.accountId, named.accountId)
-            assertEquals("no-store", registered.headers["Cache-Control"])
-            assertEquals(HttpStatusCode.Conflict, auth("register", " SÄM ").status)
-            assertEquals(HttpStatusCode.Unauthorized, auth("signin", "säm", "wrong-password").status)
-            assertEquals(HttpStatusCode.Unauthorized, auth("signin", "unknown").status)
-            assertEquals(HttpStatusCode.BadRequest, auth("register", "?!").status)
-            assertEquals(HttpStatusCode.BadRequest, auth("register", "marta", "short").status)
-            val stats = GameStats(1, 1, 2, 3)
-            accounts.record("named-match", mapOf(named.accountId!! to stats))
-            val signed = Json.decodeFromString<AccountProfile>(auth("signin", "säm").bodyAsText())
-            assertNotEquals(named.token, signed.token)
-            assertEquals(stats, Accounts(file).profile(signed.token!!)?.stats)
-            assertEquals(GameStats(), Accounts(file).profile(spotify.token!!)?.stats)
-            assertFalse(Files.readString(file).contains("example-password"))
-            repeat(10) { auth("signin", "another", "wrong-password") }
-            assertEquals(HttpStatusCode.TooManyRequests, auth("signin", "another", "wrong-password").status)
-            assertEquals(HttpStatusCode.PayloadTooLarge, auth("register", "marta", "x".repeat(5000)).status)
+            assertEquals(HttpStatusCode.NotFound, client.post("/api/account/signin").status)
+            assertEquals(HttpStatusCode.NotFound, client.post("/api/account/register").status)
+            val profile = accounts.profile(token)!!
+            assertEquals(3, profile.stats.wins)
+            assertNull(profile.verifiedStatsFmSource)
+            assertEquals(HttpStatusCode.NotFound, client.post("/api/account/login").status)
+            accounts.loginVerifiedStatsFm(StatsFmIdentity("distinct", "Marta"))
+            assertEquals(profile, Accounts(file).profile(token))
         } finally {
             Files.deleteIfExists(file)
             Files.deleteIfExists(file.parent)
         }
     }
 
-    @Test fun concurrentRegistrationCreatesOnlyOneAccount() {
-        val file = Files.createTempDirectory("tp-race").resolve("accounts.json")
-        val accounts = Accounts(file)
-        val start = CountDownLatch(1)
-        val executor = Executors.newFixedThreadPool(2)
+    @Test fun freshSpotifyProofDoesNotUpgradeAnOldToken() {
+        val file = Files.createTempDirectory("tp-prior-proof").resolve("accounts.json")
         try {
-            val attempts = List(2) { index -> executor.submit<Boolean> {
-                start.await()
-                runCatching { accounts.authenticate("racer", "test-password-$index", true, "local") }.isSuccess
-            } }
-            start.countDown()
-            assertEquals(1, attempts.count { it.get() })
+            val user = StatsFmIdentity("481", "Marta")
+            val original = Accounts(file)
+            val previous = original.loginVerifiedStatsFm(user)
+            original.record("old-game", mapOf(previous.accountId!! to GameStats(games = 1)))
+            val legacy = Json.parseToJsonElement(Files.readString(file)).jsonObject.mapValues {
+                JsonObject(it.value.jsonObject - "verifiedSessions")
+            }
+            Files.writeString(file, JsonObject(legacy).toString())
+            val restarted = Accounts(file)
+            val fresh = restarted.loginVerifiedStatsFm(user)
+            assertEquals(1, restarted.profile(previous.token!!)?.stats?.games)
+            assertNull(restarted.verifiedAccountId(previous.token!!))
+            assertEquals(previous.accountId, restarted.verifiedAccountId(fresh.token!!))
         } finally {
-            executor.shutdownNow()
             Files.deleteIfExists(file)
             Files.deleteIfExists(file.parent)
         }
@@ -75,7 +63,7 @@ class AccountsTest {
         val dir = Files.createTempDirectory("tp-recover")
         val path = dir.resolve("accounts.json")
         val first = Accounts(path)
-        val profile = first.login(SpotifyUser("a", "A", null))
+        val profile = first.loginVerifiedStatsFm(StatsFmIdentity("a", "A"))
         val match = java.util.UUID.randomUUID().toString()
         val delta = GameStats(1, 1, 2, 3)
         val totals = mapOf(profile.accountId!! to delta)
@@ -96,18 +84,9 @@ class AccountsTest {
     fun devicesSharePersistentStatsAndCannotEraseThem() = testApplication {
         val file = Files.createTempDirectory("tp-account-test").resolve("accounts.json")
         val accounts = Accounts(file)
-        application {
-            routing {
-                accountRoutes(accounts) { token ->
-                    if (token in listOf("a", "b")) SpotifyUser(token, "Ten sam nick", null) else null
-                }
-            }
-        }
+        application { routing { accountRoutes(accounts) } }
         try {
-            suspend fun login(key: String): String {
-                val response = client.post("/api/account/login") { bearerAuth(key) }
-                return Json.decodeFromString<AccountProfile>(response.bodyAsText()).token!!
-            }
+            fun login(key: String) = accounts.loginVerifiedStatsFm(StatsFmIdentity(key, "Ten sam nick")).token!!
             val phone = login("a")
             val web = login("a")
             val other = login("b")

@@ -63,7 +63,7 @@ internal fun Route.statsFmRoutes(accounts: Accounts) {
             call.respondText("Sprawdź profil stats.fm i zakres rankingu.", status = HttpStatusCode.BadRequest)
             return@get
         }
-        if (profile.verifiedStatsFmSource != null && profile.verifiedStatsFmSource != user) {
+        if (profile.verifiedStatsFmSource != user) {
             call.respondText("To konto jest połączone z innym profilem stats.fm.", status = HttpStatusCode.Forbidden)
             return@get
         }

@@ -30,6 +30,7 @@ class StatsFmConnectTest {
         val mock = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         var challenge = ""
         var upstreamId: String? = "481"
+        var spotify = """{"platformUserId":"test-player","disabled":false}"""
         var tokenCalls = 0
         mock.createContext("/token") { req ->
             val form = parseQuery(req.requestBody.bufferedReader().use { it.readText() })
@@ -43,7 +44,7 @@ class StatsFmConnectTest {
             req.responseBody.use { it.write(reply) }
         }
         mock.createContext("/me") { req ->
-            val reply = """{"item":{"id":${upstreamId ?: "null"},"displayName":"Marta"}}""".toByteArray()
+            val reply = """{"item":{"id":${upstreamId ?: "null"},"displayName":"Marta","spotifyAuth":$spotify,"appleMusicAuth":{"active":true}}}""".toByteArray()
             req.sendResponseHeaders(if (req.requestHeaders.getFirst("Authorization") == "Bearer provider-token") 200 else 401,
                 reply.size.toLong())
             req.responseBody.use { it.write(reply) }
@@ -87,7 +88,7 @@ class StatsFmConnectTest {
             assertEquals("481", result["source"]?.jsonPrimitive?.content)
             val session = result.getValue("account").jsonObject.getValue("token").jsonPrimitive.content
             assertEquals("481", Accounts(file).profile(session)?.verifiedStatsFmSource)
-            assertNotEquals(accounts.identify(session), accounts.login(SpotifyUser("481", "Marta", null)).accountId)
+            assertTrue(accounts.identify(session)!!.startsWith("statsfm-"))
             assertEquals(HttpStatusCode.Gone, poll(receipt, claim).status)
             val (second, androidState) = start("android")
             val androidLink = callback(androidState).headers[HttpHeaders.Location]!!
@@ -107,6 +108,16 @@ class StatsFmConnectTest {
             assertEquals(HttpStatusCode.SeeOther, failure.status)
             assertEquals(HttpStatusCode.BadGateway, poll(malformed, failure.headers[HttpHeaders.Location]!!.substringAfter('=')).status)
             assertEquals(3, tokenCalls)
+            for (unlinked in listOf("null", "{}", """{"platformUserId":" "}""",
+                """{"platformUserId":"test-player","disabled":true}""", """{"platformUserId":"test-player","revoked":true}""")) {
+                upstreamId = "481"
+                spotify = unlinked
+                val (unsupported, newState) = start()
+                val destination = callback(newState).headers[HttpHeaders.Location]!!
+                assertEquals(HttpStatusCode.UnprocessableEntity, poll(unsupported, destination.substringAfter('=')).status)
+                assertNull(accounts.verifiedAccountId(session))
+                assertNotNull(accounts.profile(session))
+            }
             assertFalse(Files.readString(file).contains("provider-token"))
         } finally {
             mock.stop(0)

@@ -117,7 +117,7 @@ internal fun Application.gameServer(games: GameServer = GameServer(), apple: App
                         peer.error("Niepoprawna wiadomość JSON.")
                         continue
                     }
-                    if (command.type in setOf("create", "join") && command.accountToken?.let(games.accounts::identify) == null) {
+                    if (command.type in setOf("create", "join") && command.accountToken?.let(games.accounts::verifiedAccountId) == null) {
                         peer.error("Zaloguj się ponownie do TunePrint.")
                         continue
                     }

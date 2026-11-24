@@ -18,10 +18,12 @@ Nie wpisuj tu adresów do logowania Spotify używanych przez samą aplikację st
 Serwer używa Authorization Code z PKCE S256. Endpoint profilu ma zwrócić
 niezmienny identyfikator właściciela tokenu jako `id` albo `item.id`.
 Ten sam identyfikator musi wskazywać jego ranking pod `/users/{id}/top/tracks`.
+Dane profilu muszą też potwierdzać aktywne powiązanie ze Spotify w polu
+`spotifyAuth.platformUserId`. Brak potwierdzenia zatrzymuje logowanie.
 Potwierdzenie tworzy osobne konto gry. Konta o podobnej nazwie pozostają osobne.
 
-### Import z publicznego profilu
+### Dostępność rankingu
 
-Połącz konto muzyczne w stats.fm i udostępnij swoje rankingi. W TunePrint zaloguj się na konto gry i podaj nazwę lub adres profilu stats.fm. Do importu potrzebny jest publicznie dostępny ranking. Możesz sprawdzić swoje ustawienia na [stats.fm](https://stats.fm/).
+Połącz Spotify w stats.fm i udostępnij swoje rankingi. Do importu potrzebny jest publicznie dostępny ranking. Możesz sprawdzić ustawienia na [stats.fm](https://stats.fm/).
 
 Gra pobiera do 50 różnych utworów z dostępnym fragmentem Apple Music dla każdego okresu. Długi okres odpowiada historii dostępnej dla profilu w stats.fm. Nowy lub prywatny profil może nie udostępniać rankingu. [Okresy rankingu stats.fm](https://support-new.stats.fm/hc/en-us/articles/59061649002265-Top-tracks-artists-and-albums)

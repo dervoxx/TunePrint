@@ -15,7 +15,7 @@ jobs:
       - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
       - name: Test stats.fm web import
-        run: node --experimental-default-type=module --test server/src/test/js/statsfm.test.mjs
+        run: node --test server/src/test/js/statsfm.test.mjs
       - name: Build and test Android, server and web
         run: ./gradlew :composeApp:testDebugUnitTest :server:test :composeApp:assembleDebug :server:distZip
       - uses: actions/upload-artifact@v4

@@ -34,7 +34,6 @@ body[data-screen="AUTH"] { background: var(--surface); }
 .gate-brand,.gate-content { display: contents; }
 .gate { display: grid; gap: 16px; justify-items: center; text-align: center; }
 .gate p { color: var(--text); }
-.spotify-logo { display: block; object-fit: contain; }
 button, input, select, summary { font: inherit; }
 button, summary {
   border: 1px solid var(--muted); background: transparent; color: var(--text);
@@ -188,3 +187,7 @@ body[data-screen="FINISHED"] .track-card { background: transparent; }
   .wave canvas { visibility: hidden; }
   .wave { background: radial-gradient(circle, currentColor 1.5px, transparent 2px) left center / calc(100% / 24) 4px repeat-x; }
 }
+
+.auth-form { width: 100%; max-width: 26rem; text-align: start; }
+.auth-form label { color: var(--text); font-weight: 700; }
+.gate .auth-form .primary { color: white; background: var(--primary); }

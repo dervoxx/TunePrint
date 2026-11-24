@@ -34,8 +34,8 @@ class GameSocketTest {
             val host = sockets.first()
             host.send("{")
             assertEquals("error", host.until { true }.type)
-            host.command(ClientCommand("create", name = "A", catalogKeys = listOf("demo-01")))
-            assertEquals("error", host.until { true }.type)
+            host.command(ClientCommand("create", name = "A", tracks = listOf(importedTrack)))
+            assertEquals("Zaloguj się ponownie przez Spotify.", host.until { true }.message)
             host.command(ClientCommand("create", name = "A", tracks = listOf(importedTrack), accountToken = token))
             val admission = host.until { it.token != null }
             val code = admission.state!!.code
@@ -43,8 +43,8 @@ class GameSocketTest {
                 peer.command(ClientCommand("import", tracks = listOf(importedTrack)))
                 val keys = peer.until { it.type == "catalog" }.catalogKeys
                 assertEquals(listOf(importedTrack.id), keys)
-                peer.command(ClientCommand("join", name = "A", code = code, catalogKeys = keys))
-                assertEquals("error", peer.until { true }.type)
+                peer.command(ClientCommand("join", name = "Gość", code = code, catalogKeys = keys))
+                assertEquals("Zaloguj się ponownie przez Spotify.", peer.until { true }.message)
                 peer.command(ClientCommand("join", name = "Gość ${i + 1}", accountToken = accounts.login(SpotifyUser("peer-$i", "Peer", null)).token, code = code, catalogKeys = keys))
                 peer.until { it.token != null }
             }

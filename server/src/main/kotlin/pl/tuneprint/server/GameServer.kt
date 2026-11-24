@@ -1,6 +1,7 @@
 package pl.tuneprint.server
 
 import pl.tuneprint.net.ClientCommand
+import pl.tuneprint.net.GameStats
 import pl.tuneprint.net.NetPlayer
 import pl.tuneprint.net.RoomListing
 import pl.tuneprint.net.ServerEvent
@@ -12,7 +13,7 @@ internal class Peer(val send: (ServerEvent) -> Unit) {
     fun error(message: String) = send(ServerEvent("error", message = message))
 }
 
-internal class Seat(name: String, val catalog: List<Recording>, var peer: Peer?) {
+internal class Seat(name: String, val catalog: List<Recording>, var peer: Peer?, val accountId: String) {
     val player = NetPlayer(UUID.randomUUID().toString(), name)
     var token: String? = UUID.randomUUID().toString()
     var disconnectedAt: Long? = null
@@ -22,8 +23,13 @@ internal class Seat(name: String, val catalog: List<Recording>, var peer: Peer?)
  * Peer.send only enqueues. Socket IO happens outside this lock. */
 internal class GameServer(
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    val accounts: Accounts = Accounts(),
 ) {
+    constructor(clock: () -> Long) : this(clock, Accounts())
     private val rooms = mutableMapOf<String, GameRoom>()
+    private val pendingResults = ArrayDeque<Pair<String, Map<String, GameStats>>>()
+    private var recoveryPending = true
+    private var retryAfter = 0L
 
     @Synchronized
     fun command(peer: Peer, cmd: ClientCommand, catalog: Map<String, Recording> = emptyMap()) {
@@ -65,7 +71,8 @@ internal class GameServer(
         require(name.length in 1..20 && name.none(Char::isISOControl)) { "Podaj nazwę od 1 do 20 znaków." }
         val keys = cmd.catalogKeys?.toSet() ?: catalog.keys
         require(keys.isNotEmpty() && catalog.keys.containsAll(keys)) { "Do gry potrzeba utworów Spotify z dostępnym fragmentem Apple." }
-        val seat = Seat(name, keys.map(catalog::getValue), peer)
+        val account = requireNotNull(cmd.accountToken?.let(accounts::identify)) { "Zaloguj się ponownie przez Spotify." }
+        val seat = Seat(name, keys.map(catalog::getValue), peer, account)
         val room = if (cmd.type == "create") {
             require(rooms.size < 128) { "Osiągnięto limit pokoi." }
             val code = generateSequence { Random.nextInt(100_000, 1_000_000).toString() }.first { it !in rooms }
@@ -77,6 +84,9 @@ internal class GameServer(
             val target = requireNotNull(rooms[cmd.code]) { "Nie znaleziono pokoju." }
             if (refresh(target, now)) broadcast(target, now)
             require(!target.empty && target.canJoin) { "Pokój jest pełny lub gra już trwa." }
+            require(target.seats.values.none { it.accountId == account }) {
+                "To konto jest już w pokoju."
+            }
             target.seats[seat.player.id] = seat
             target
         }
@@ -116,6 +126,7 @@ internal class GameServer(
     @Synchronized
     fun tick() {
         val now = clock()
+        flushResults(now)
         for (room in rooms.values.toList()) {
             val changed = refresh(room, now)
             if (!room.empty && (changed || room.timed)) broadcast(room, now)
@@ -133,12 +144,33 @@ internal class GameServer(
     }
 
     private fun broadcast(room: GameRoom, now: Long, admitted: Seat? = null) {
+        room.takeFinishedStats()?.let {
+            if (it.isNotEmpty()) pendingResults.addLast(UUID.randomUUID().toString() to it)
+            flushResults(now)
+        }
         val state = room.state(now)
         for (seat in room.seats.values) {
             val event = if (seat === admitted) {
                 ServerEvent("state", state = state, playerId = seat.player.id, token = seat.token)
             } else ServerEvent("state", state = state)
             seat.peer?.send(event)
+        }
+    }
+
+    private fun flushResults(now: Long) {
+        if (now < retryAfter) return
+        try {
+            while (pendingResults.isNotEmpty()) {
+                val (id, stats) = pendingResults.first()
+                accounts.stage(id, stats)
+                recoveryPending = true
+                pendingResults.removeFirst()
+            }
+            if (recoveryPending) accounts.recover()
+            recoveryPending = false
+        } catch (_: java.io.IOException) {
+            System.err.println("TunePrint: zapis statystyk niedostępny, ponowienie za 5 s.")
+            retryAfter = now + 5000
         }
     }
 }

@@ -23,7 +23,10 @@ class GameSocketTest {
     @Test
     fun threeConnectionsPlayOneMatchOverJson() = testApplication {
         val now = AtomicLong(0)
-        val games = GameServer(now::get)
+        val accountFile = java.nio.file.Files.createTempDirectory("tp-stats").resolve("accounts.json")
+        val accounts = Accounts(accountFile)
+        val token = accounts.login(SpotifyUser("account-1", "Ada", null)).token!!
+        val games = GameServer(now::get, accounts)
         application { gameServer(games, AppleCatalog { recording.takeIf { _ -> it == importedTrack } }) }
         val client = createClient { install(WebSockets) }
         val sockets = List(3) { client.webSocketSession("/game") }
@@ -33,14 +36,16 @@ class GameSocketTest {
             assertEquals("error", host.until { true }.type)
             host.command(ClientCommand("create", name = "A", catalogKeys = listOf("demo-01")))
             assertEquals("error", host.until { true }.type)
-            host.command(ClientCommand("create", name = "A", tracks = listOf(importedTrack)))
+            host.command(ClientCommand("create", name = "A", tracks = listOf(importedTrack), accountToken = token))
             val admission = host.until { it.token != null }
             val code = admission.state!!.code
             for ((i, peer) in sockets.drop(1).withIndex()) {
                 peer.command(ClientCommand("import", tracks = listOf(importedTrack)))
                 val keys = peer.until { it.type == "catalog" }.catalogKeys
                 assertEquals(listOf(importedTrack.id), keys)
-                peer.command(ClientCommand("join", name = "Gość ${i + 1}", code = code, catalogKeys = keys))
+                peer.command(ClientCommand("join", name = "A", code = code, catalogKeys = keys))
+                assertEquals("error", peer.until { true }.type)
+                peer.command(ClientCommand("join", name = "Gość ${i + 1}", accountToken = accounts.login(SpotifyUser("peer-$i", "Peer", null)).token, code = code, catalogKeys = keys))
                 peer.until { it.token != null }
             }
             host.command(ClientCommand("start"))
@@ -53,28 +58,39 @@ class GameSocketTest {
             for (peer in sockets) {
                 peer.command(ClientCommand("answer", roundNumber = 1, ownerIds = ids))
             }
-            val results = sockets.map { it.until { event -> event.state?.phase == "FINISHED" }.state!! }
+            val results = sockets.map { it.until { event -> event.state?.phase == "RESULTS" }.state!! }
+            assertEquals(pl.tuneprint.net.GameStats(1, 1, 1, 1), Accounts(accountFile).profile(token)?.stats)
             assertTrue(results.all { it == results.first() })
+            assertEquals(listOf(1, 1, 1), results.first().ranking.map { it.place })
+            for (peer in sockets) peer.command(ClientCommand("ready", roundNumber = 1))
+            host.until { it.state?.phase == "FINISHED" }
             assertNull(results.first().previewUrl)
             assertEquals(listOf(100, 100, 100), results.first().ranking.map { it.points })
+            games.tick()
+            host.command(ClientCommand("replay"))
+            host.until { it.state?.phase == "LOBBY" }
+            assertEquals(pl.tuneprint.net.GameStats(1, 1, 1, 1), Accounts(accountFile).profile(token)?.stats)
         } finally {
             sockets.forEach { it.close() }
+            java.nio.file.Files.deleteIfExists(accountFile)
+            java.nio.file.Files.deleteIfExists(accountFile.parent)
         }
     }
 
     @Test
     fun hostSelectsWhichRankingsContributeRecordingsAndOwners() = testApplication {
         val now = AtomicLong(0)
-        application { gameServer(GameServer(now::get), AppleCatalog { recording.copy(key = it.id) }) }
+        val accounts = Accounts(java.nio.file.Files.createTempDirectory("tp-room").resolve("accounts.json"))
+        application { gameServer(GameServer(now::get, accounts), AppleCatalog { recording.copy(key = it.id) }) }
         val client = createClient { install(WebSockets) }
         val sockets = List(3) { client.webSocketSession("/game") }
         try {
             val host = sockets.first()
             val short = importedTrack.copy(id = "B".repeat(22), title = "Short", periods = setOf(RankingPeriod.SHORT))
-            host.command(ClientCommand("create", name = "A", tracks = listOf(importedTrack, short)))
+            host.command(ClientCommand("create", accountToken = accounts.login(SpotifyUser("host", "Host", null)).token, name = "A", tracks = listOf(importedTrack, short)))
             val admission = host.until { it.token != null }
             for ((i, guest) in sockets.drop(1).withIndex()) {
-                guest.command(ClientCommand("join", name = "Guest $i", code = admission.state!!.code,
+                guest.command(ClientCommand("join", accountToken = accounts.login(SpotifyUser("peer-$i", "Peer", null)).token, name = "Guest $i", code = admission.state!!.code,
                     tracks = listOf(short.copy(periods = setOf(RankingPeriod.MEDIUM)))))
                 guest.until { it.token != null }
             }
@@ -87,7 +103,7 @@ class GameSocketTest {
             host.until { it.state?.phase == "COUNTDOWN" }
             now.set(3000)
             for (peer in sockets) peer.command(ClientCommand("answer", roundNumber = 1, ownerIds = listOf(admission.playerId!!)))
-            val final = host.until { it.state?.phase == "FINISHED" }.state!!
+            val final = host.until { it.state?.phase == "RESULTS" }.state!!
             assertEquals(listOf(admission.playerId), final.result!!.ownerIds)
         } finally {
             sockets.forEach { it.close() }

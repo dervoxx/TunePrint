@@ -65,6 +65,15 @@ class AppleCatalogTest {
         assertEquals(tracks.subList(34, 50).map { it.id }, apple.resolve(tracks).keys.toList())
     }
 
+    @Test fun reportsOnlyFailedCandidatesAndReturnsHealthyMatches() = runBlocking {
+        val unavailable = importedTrack.copy(id = "B".repeat(22), title = "Unavailable")
+        val apple = AppleCatalog { if (it == unavailable) throw java.io.IOException() else recording }
+        val failed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        val matches = apple.resolve(listOf(importedTrack, unavailable), { failed.add(it) })
+        assertEquals(mapOf(importedTrack.id to recording), matches)
+        assertEquals(setOf(unavailable.id), failed)
+    }
+
     @Test fun retryAfterInterruptionCompletesTheRankingUsingCachedMatches() = runBlocking {
         val second = importedTrack.copy(id = "A".repeat(22), title = "Another")
         val searched = mutableListOf<String>()

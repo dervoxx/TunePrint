@@ -9,6 +9,9 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.routing.routing
 import io.ktor.server.routing.get
 import io.ktor.server.response.respondText
+import io.ktor.server.http.content.staticResources
+import io.ktor.server.request.queryString
+import io.ktor.server.response.respondRedirect
 import io.ktor.http.ContentType
 import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.webSocket
@@ -63,6 +66,8 @@ internal fun Application.gameServer(games: GameServer = GameServer(), apple: App
         }
     }
     routing {
+        accountRoutes(games.accounts)
+        staticResources("/", "web")
         get("/.well-known/assetlinks.json") {
             call.respondText(
                 """[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"pl.tuneprint","sha256_cert_fingerprints":["B7:CC:0F:94:B6:0F:5B:C0:A8:FA:58:E1:40:53:F1:48:49:CE:28:D5:D7:08:DD:12:89:F9:5C:1F:D7:F8:0A:FB"]}}]""",
@@ -72,15 +77,21 @@ internal fun Application.gameServer(games: GameServer = GameServer(), apple: App
         get("/spotify/callback") {
             call.response.headers.append("Cache-Control", "no-store")
             call.response.headers.append("Referrer-Policy", "no-referrer")
+            if (call.request.queryParameters["state"]?.startsWith("web-") == true) {
+                call.respondRedirect("/#" + call.request.queryString())
+                return@get
+            }
             call.respondText("""
                 <!doctype html><html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-                <title>Powrót do TunePrint</title><p><a id="open">Wróć do TunePrint</a></p>
+                <link rel="stylesheet" href="/style.css?view=spotify-return">
+                <title>Powrót do TunePrint</title><body class="spotify-return">
+                <main><section><h1 class="wordmark">TunePrint</h1><a id="open">Wróć do TunePrint</a></section></main>
                 <script>
                 const query = new URLSearchParams(location.search);
                 document.getElementById('open').href = 'intent://tuneprint.mliczek.com/spotify/callback?' +
                     query.toString() + '#Intent;scheme=https;package=pl.tuneprint;end';
                 history.replaceState(null, '', location.pathname);
-                </script></html>
+                </script></body></html>
             """.trimIndent(), ContentType.Text.Html)
         }
         webSocket("/game") {
@@ -104,18 +115,23 @@ internal fun Application.gameServer(games: GameServer = GameServer(), apple: App
                         peer.error("Niepoprawna wiadomość JSON.")
                         continue
                     }
+                    if (command.type in setOf("create", "join") && command.accountToken?.let(games.accounts::identify) == null) {
+                        peer.error("Zaloguj się ponownie przez Spotify.")
+                        continue
+                    }
                     if (command.type == "import" || command.tracks != null) {
                         if (command.type !in setOf("import", "create", "join") || peer.roomCode != null) {
                             peer.error("Import jest dostępny przed wejściem do pokoju.")
                             continue
                         }
+                        val unavailable = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
                         catalog = emptyMap()
                         try {
                             catalog = if (command.type == "import") {
                                 // Finish warming the shared cache even if Android suspends the socket.
                                 this@gameServer.async {
                                     runCatching {
-                                        apple.resolve(command.tracks.orEmpty()) { progress ->
+                                        apple.resolve(command.tracks.orEmpty(), { unavailable.add(it) }) { progress ->
                                             if (command.reportProgress) events.trySend(ServerEvent("catalogProgress", progress = progress))
                                         }
                                     }
@@ -134,7 +150,7 @@ internal fun Application.gameServer(games: GameServer = GameServer(), apple: App
                             continue
                         }
                         if (command.type == "import") {
-                            events.send(ServerEvent("catalog", catalogKeys = catalog.keys.toList()))
+                            events.send(ServerEvent("catalog", catalogKeys = catalog.keys.toList(), recordingKeys = catalog.mapValues { it.value.key }, unavailableIds = unavailable.toList()))
                             continue
                         }
                     }

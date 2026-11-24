@@ -35,7 +35,7 @@ internal class AppleCatalog(private val search: (suspend (ImportTrack) -> Record
     private val connections = Semaphore(4)
     private val idPattern = Regex("[A-Za-z0-9]{22}")
 
-    suspend fun resolve(tracks: List<ImportTrack>, onProgress: suspend (CatalogProgress) -> Unit = {}): Map<String, Recording> {
+    suspend fun resolve(tracks: List<ImportTrack>, onUnavailable: ((String) -> Unit)? = null, onProgress: suspend (CatalogProgress) -> Unit = {}): Map<String, Recording> {
         require(tracks.size in 1..100 && tracks.all { track ->
             track.periods.isNotEmpty() && track.id.matches(idPattern) && track.title.validText() && track.artists.size in 1..32 &&
                 track.artists.all { it.validText() } && track.artists.joinToString(" / ").length <= 200
@@ -45,14 +45,20 @@ internal class AppleCatalog(private val search: (suspend (ImportTrack) -> Record
             val ranking = tracks.take(50).distinctBy { it.id }
             val progressLock = Mutex()
             var checked = 0
-            var found = 0
+            val found = mutableSetOf<String>()
             return coroutineScope {
                 ranking.map { track -> async {
-                    val recording = resolveTrack(track)
+                    val recording = try {
+                        resolveTrack(track)
+                    } catch (failure: IOException) {
+                        if (onUnavailable == null) throw failure
+                        onUnavailable(track.id)
+                        null
+                    }
                     progressLock.withLock {
                         checked++
-                        if (recording != null) found++
-                        onProgress(CatalogProgress(checked, ranking.size, found))
+                        if (recording != null) found.add(recording.key)
+                        onProgress(CatalogProgress(checked, ranking.size, found.size))
                     }
                     recording?.let { track.id to it.copy(periods = track.periods) }
                 } }.awaitAll().filterNotNull().toMap()

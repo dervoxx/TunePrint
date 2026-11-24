@@ -11,7 +11,7 @@ enum class RankingPeriod(val spotify: String, val label: String) {
 }
 
 @Serializable
-data class ImportTrack(val id: String, val title: String, val artists: List<String>, val periods: Set<RankingPeriod> = setOf(RankingPeriod.MEDIUM))
+data class ImportTrack(val id: String, val title: String, val artists: List<String>, val periods: Set<RankingPeriod> = setOf(RankingPeriod.MEDIUM), val recordingKey: String? = null)
 
 fun isApplePreviewUrl(value: String): Boolean {
     val uri = runCatching { URI(value) }.getOrNull() ?: return false
@@ -38,7 +38,14 @@ data class ClientCommand(
     val tracks: List<ImportTrack>? = null,
     val period: RankingPeriod? = null,
     val reportProgress: Boolean = false,
+    val accountToken: String? = null,
 )
+
+@Serializable
+data class GameStats(val games: Int = 0, val wins: Int = 0, val guessed: Int = 0, val rounds: Int = 0)
+
+@Serializable
+data class AccountProfile(val name: String, val imageUrl: String?, val stats: GameStats, val token: String? = null, val accountId: String? = null)
 
 @Serializable
 data class CatalogProgress(val checked: Int, val total: Int, val found: Int)
@@ -52,6 +59,8 @@ data class ServerEvent(
     val token: String? = null,
     val playerId: String? = null,
     val message: String? = null,
+    val recordingKeys: Map<String, String> = emptyMap(),
+    val unavailableIds: List<String> = emptyList(),
     val catalogKeys: List<String>? = null,
 )
 
@@ -78,6 +87,10 @@ data class RoomState(
     val ranking: List<NetRank>,
     val result: NetResult?,
     val period: RankingPeriod = RankingPeriod.MEDIUM,
+    val roundDurationMs: Long,
+    val basePoints: Int,
+    val speedBonus: Int,
+    val startBlocker: String? = null,
     val canStart: Boolean = false,
     val previewUrl: String? = null,
 )
@@ -86,7 +99,7 @@ data class RoomState(
 data class NetPlayer(val id: String, val name: String)
 
 @Serializable
-data class NetRank(val playerId: String, val points: Int, val correctAnswers: Int)
+data class NetRank(val playerId: String, val points: Int, val correctAnswers: Int, val place: Int = 0)
 
 @Serializable
 data class NetResult(

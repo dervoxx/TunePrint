@@ -5,12 +5,13 @@ import pl.tuneprint.net.RankingPeriod
 import pl.tuneprint.net.ClientCommand
 import pl.tuneprint.net.NetAnswer
 import pl.tuneprint.net.NetRank
+import pl.tuneprint.net.GameStats
 import pl.tuneprint.net.NetResult
 import pl.tuneprint.net.RoomState
 
 private enum class Phase { LOBBY, COUNTDOWN, ROUND, RESULTS, FINISHED }
 private const val COUNTDOWN_MS = 3_000L
-private const val ROUND_MS = 15_000L
+internal const val ROUND_MS = 15_000L
 private const val RESULTS_MS = 30_000L
 
 internal class GameRoom(val code: String, first: Seat) {
@@ -33,7 +34,12 @@ internal class GameRoom(val code: String, first: Seat) {
         .filter { RoundScoring.isEligible(selectedMode, it, seats.keys) }
     private val maxRounds get() = pool(mode).size
     val canJoin get() = phase == Phase.LOBBY && seats.size < capacity
-    private val canStart get() = phase == Phase.LOBBY && roundCount > 0 && maxRounds > 0 && seats.values.count { it.peer != null } >= 3
+    private val startBlocker get() = when {
+        phase != Phase.LOBBY -> "Rozgrywka już trwa."
+        maxRounds == 0 || roundCount == 0 -> "Brak utworów dla wybranych ustawień."
+        seats.values.count { it.peer != null } < 3 -> "Potrzeba 3 połączonych osób"
+        else -> null
+    }
     val empty get() = seats.values.none { it.token != null }
     val timed get() = phase == Phase.COUNTDOWN || phase == Phase.ROUND || phase == Phase.RESULTS
 
@@ -43,6 +49,19 @@ internal class GameRoom(val code: String, first: Seat) {
     private val ready = mutableSetOf<String>()
     private val totals = mutableMapOf<String, NetRank>()
     private var result: NetResult? = null
+    private var statsCollected = false
+
+    fun takeFinishedStats(): Map<String, GameStats>? {
+        if (phase !in setOf(Phase.RESULTS, Phase.FINISHED) || roundNumber != roundCount || statsCollected) return null
+        statsCollected = true
+        val best = totals.values.maxWith(compareBy<NetRank> { it.points }.thenBy { it.correctAnswers })
+        return seats.values.associate { seat ->
+            val account = seat.accountId
+            val rank = totals.getValue(seat.player.id)
+            val won = rank.points == best.points && rank.correctAnswers == best.correctAnswers
+            account to GameStats(1, if (won) 1 else 0, rank.correctAnswers, roundNumber)
+        }
+    }
 
     fun configure(cmd: ClientCommand) {
         require(phase == Phase.LOBBY) { "Ustawienia można zmienić w lobby." }
@@ -70,10 +89,9 @@ internal class GameRoom(val code: String, first: Seat) {
                 when (cmd.type) {
                     "configure" -> configure(cmd)
                     "start" -> {
-                        require(canStart) {
-                            "Do startu potrzeba co najmniej trzech połączonych graczy w lobby."
-                        }
+                        startBlocker?.let { throw IllegalArgumentException(it) }
                         tracks = pool(mode).shuffled().take(roundCount)
+                        statsCollected = false
                         nextRound(now)
                     }
                     "replay" -> {
@@ -129,7 +147,7 @@ internal class GameRoom(val code: String, first: Seat) {
             if (seats.isNotEmpty()) fitSettingsToRoster()
         }
         if (empty) return
-        if (hostId == id) hostId = seats.values.first { it.token != null }.player.id
+        if (hostId == id) hostId = (seats.values.firstOrNull { it.peer != null } ?: seats.values.first { it.token != null }).player.id
         drafts.remove(id)
         advanceIfEveryone(now)
     }
@@ -178,6 +196,10 @@ internal class GameRoom(val code: String, first: Seat) {
     }
 
     private fun nextRound(now: Long) {
+        if (phase == Phase.RESULTS && roundNumber == tracks.size) {
+            phase = Phase.FINISHED
+            return
+        }
         clearRound()
         roundNumber++
         audioKey = java.util.UUID.randomUUID().toString()
@@ -197,7 +219,7 @@ internal class GameRoom(val code: String, first: Seat) {
             answer
         }
         result = NetResult(track.ownerIds.toList(), track.title, track.artist, graded)
-        phase = if (roundNumber == tracks.size) Phase.FINISHED else Phase.RESULTS
+        phase = Phase.RESULTS
         deadline = now + RESULTS_MS
     }
 
@@ -211,7 +233,9 @@ internal class GameRoom(val code: String, first: Seat) {
         ownerCountHint = if (mode == "OWNERS" && showOwnerCount && phase == Phase.ROUND) track.ownerIds.size else null,
         answeredIds = answers.keys.toList(), readyIds = ready.toList(),
         ranking = seats.keys.map { totals[it] ?: NetRank(it, 0, 0) }
-            .sortedWith(compareByDescending<NetRank> { it.points }.thenByDescending { it.correctAnswers }),
-        result = result, canStart = canStart,
+            .sortedWith(compareByDescending<NetRank> { it.points }.thenByDescending { it.correctAnswers })
+            .let { sorted -> sorted.map { row -> row.copy(place = 1 + sorted.indexOfFirst { it.points == row.points && it.correctAnswers == row.correctAnswers }) } },
+        result = result, canStart = startBlocker == null, startBlocker = startBlocker,
+        roundDurationMs = ROUND_MS, basePoints = RoundScoring.BASE_POINTS, speedBonus = RoundScoring.SPEED_BONUS,
     )
 }

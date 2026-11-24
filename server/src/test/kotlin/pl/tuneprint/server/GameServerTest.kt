@@ -12,7 +12,8 @@ import kotlin.test.assertTrue
 
 class GameServerTest {
     private var now = 0L
-    private val games = GameServer { now }
+    private val games = GameServer({ now }, Accounts(java.nio.file.Files.createTempDirectory("tp-game").resolve("accounts.json")))
+    private fun login() = games.accounts.login(SpotifyUser(java.util.UUID.randomUUID().toString(), "Test", null)).token
     private val catalog = mapOf(importedTrack.id to recording,
         "A".repeat(22) to recording.copy(key = "apple-234", title = "Drugi"))
     private val keys = catalog.keys.toList()
@@ -28,11 +29,11 @@ class GameServerTest {
     }
 
     private fun create(rounds: Int = 1) = Client().apply {
-        send(ClientCommand("create", name = "Host", catalogKeys = keys, roundCount = rounds))
+        send(ClientCommand("create", accountToken = login(), name = "Host", catalogKeys = keys, roundCount = rounds))
     }
 
     private fun join(host: Client, selectedKeys: List<String> = keys) = Client().apply {
-        send(ClientCommand("join", code = host.state.code, name = "Gość", catalogKeys = selectedKeys))
+        send(ClientCommand("join", code = host.state.code, accountToken = login(), name = "Gość", catalogKeys = selectedKeys))
     }
 
     @Test
@@ -69,8 +70,10 @@ class GameServerTest {
         assertTrue(host.state.canStart)
         games.disconnect(guest.peer)
         assertFalse(host.state.canStart)
+        val blocker = assertNotNull(host.state.startBlocker)
         host.send(ClientCommand("start"))
         assertEquals("error", host.last.type)
+        assertEquals(blocker, host.last.message)
         Client().send(ClientCommand("resume", token = guest.token))
         assertTrue(host.state.canStart)
     }
@@ -103,6 +106,9 @@ class GameServerTest {
         now = 18_000
         third.send(ClientCommand("answer", ownerIds = ids, roundNumber = 1))
         assertEquals("error", third.last.type)
+        assertEquals("RESULTS", host.state.phase)
+        now += 30_000
+        games.tick()
         assertEquals("FINISHED", host.state.phase)
         val result = host.state.result!!
         assertEquals(ids.toSet(), result.ownerIds.toSet())
@@ -143,6 +149,9 @@ class GameServerTest {
         assertTrue(host.state.answeredIds.isEmpty())
         now += 15_000
         games.tick()
+        assertEquals("RESULTS", host.state.phase)
+        now += 30_000
+        games.tick()
         assertEquals("FINISHED", host.state.phase)
     }
 
@@ -160,6 +169,16 @@ class GameServerTest {
         games.tick()
         assertEquals("COUNTDOWN", host.state.phase)
         assertEquals(2, host.state.roundNumber)
+    }
+
+    @Test
+    fun departingHostPassesControlToConnectedGuest() {
+        val host = create()
+        val offline = join(host)
+        val online = join(host)
+        games.disconnect(offline.peer)
+        host.send(ClientCommand("leave"))
+        assertEquals(online.id, online.state.hostId)
     }
 
     @Test
@@ -206,6 +225,8 @@ class GameServerTest {
         host.send(ClientCommand("resume", token = host.token))
         assertEquals("error", host.last.type)
         for (client in listOf(other, third)) client.send(ClientCommand("answer", ownerIds = ids, roundNumber = 1))
+        assertEquals("RESULTS", other.state.phase)
+        for (client in listOf(other, third)) client.send(ClientCommand("ready", roundNumber = 1))
         assertEquals("FINISHED", other.state.phase)
         assertEquals(ids.toSet(), other.state.result!!.ownerIds.toSet())
         other.send(ClientCommand("replay"))

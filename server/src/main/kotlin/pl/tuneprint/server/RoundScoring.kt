@@ -6,7 +6,8 @@ import kotlin.math.roundToInt
 data class Grade(val correct: Boolean, val accuracy: Double, val points: Int)
 
 object RoundScoring {
-    private const val ROUND_MS = 15_000L
+    internal const val BASE_POINTS = 60
+    internal const val SPEED_BONUS = 40
     private val noCredit = Grade(false, 0.0, 0)
     private val combiningMarks = Regex("\\p{M}+")
     private val separators = Regex("[^\\p{L}\\p{N}]+")
@@ -43,7 +44,7 @@ object RoundScoring {
             else -> return noCredit
         }
         val timeFraction = elapsedMs.coerceIn(0, ROUND_MS).toDouble() / ROUND_MS
-        val points = (accuracy * (60 + 40 * (1 - timeFraction))).roundToInt()
+        val points = (accuracy * (BASE_POINTS + SPEED_BONUS * (1 - timeFraction))).roundToInt()
         return Grade(accuracy == 1.0, accuracy, points)
     }
 

@@ -19,10 +19,6 @@ application {
     mainClass.set("pl.tuneprint.server.ServerKt")
 }
 
-val spotifyClientId = rootProject.extra["tuneprintSpotifyClientId"] as String
-tasks.distZip { dependsOn(":checkPlayerConfiguration") }
-tasks.distTar { dependsOn(":checkPlayerConfiguration") }
-
 val composeDistribution = project(":composeApp").layout.buildDirectory.dir("dist/wasmJs/productionExecutable")
 
 tasks.processResources {
@@ -35,7 +31,6 @@ tasks.processResources {
         into("web/compose")
         include("*.wasm", "*.js", "*.LICENSE.txt")
     }
-    inputs.property("spotifyClientId", spotifyClientId)
     val assets = layout.projectDirectory.dir("src/main/resources/web").asFile
     val version by lazy {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -45,9 +40,6 @@ tasks.processResources {
     }
     filesMatching(listOf("web/index.html", "web/app.js")) {
         filter { it.replace("__WEB_VERSION__", version) }
-    }
-    filesMatching("web/index.html") {
-        filter { it.replace("__SPOTIFY_CLIENT_ID__", spotifyClientId) }
     }
 }
 

@@ -29,8 +29,7 @@ a aktywność i manifest Androida w `composeApp/src/androidMain/`.
 
 ## Gra
 
-1. Przy starcie zaloguj się do Spotify w przeglądarce i wróć do TunePrint.
-   Konfigurację kont testowych opisuje [instrukcja Spotify](spotify.md).
+1. Zaloguj się lub utwórz konto TunePrint. Podaj nazwę użytkownika stats.fm albo link do jego publicznego profilu.
 2. Poczekaj, aż gra dobierze nagrania do Twoich najczęściej słuchanych utworów.
    Wpisz nick, utwórz pokój albo dołącz przez kod lub listę.
 3. Gospodarz może rozpocząć grę, gdy w pokoju są co najmniej trzy osoby.

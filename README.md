@@ -1,6 +1,6 @@
 # TunePrint
 
-Muzyczna gra na Androida i przeglądarki. Po zalogowaniu do Spotify gracze słuchają fragmentów utworów
+Muzyczna gra na Androida i przeglądarki. Po zaimportowaniu rankingów stats.fm gracze słuchają fragmentów utworów
 z własnych rankingów i odgadują odpowiedzi we wspólnym pokoju.
 
 [Zagraj w przeglądarce](https://tuneprint.mliczek.com/). Kod pokoju działa na obu platformach.

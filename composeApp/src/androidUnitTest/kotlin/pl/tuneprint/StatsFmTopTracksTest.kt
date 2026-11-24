@@ -49,4 +49,41 @@ class StatsFmTopTracksTest {
         } }
         assertEquals(1, requests)
     }
+
+    @Test fun verifiedConnectRequiresExactReturnLinkAndBothDeviceSecrets() = runBlocking {
+        val receipt = "r".repeat(43)
+        val claim = "c".repeat(43)
+        val path = "https://tuneprint.mliczek.com/api/statsfm/connect/return"
+        assertEquals(claim, statsFmClaim("$path#statsfm-claim=$claim"))
+        for (invalid in listOf("$path?token=x", "$path/", path.replace("https:", "http:"), path.replace(".com", ".com.example"))) {
+            assertEquals(null, statsFmClaim("$invalid#statsfm-claim=$claim"))
+        }
+        assertEquals(null, statsFmClaim("$path#statsfm-claim=invalid"))
+        var polls = 0
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            var code = 200
+            val body = when (req.url.encodedPath.substringAfterLast('/')) {
+                "config" -> """{"available":true}"""
+                "start" -> {
+                    assertEquals("POST", req.method)
+                    assertEquals("android", req.url.queryParameter("platform"))
+                    """{"receipt":"$receipt","authorizationUrl":"https://example.org/auth"}"""
+                }
+                else -> {
+                    assertEquals("Bearer $receipt", req.header("Authorization"))
+                    assertEquals(claim, req.header("X-StatsFM-Claim"))
+                    if (++polls == 1) { code = 202; "" } else
+                        """{"account":{"name":"QA","imageUrl":null,"stats":{},"token":"session","verifiedStatsFmSource":"42"},"source":"42"}"""
+                }
+            }
+            Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(code).message("Test").body(body.toResponseBody()).build()
+        }.build()
+        val api = StatsFmConnect(client)
+        assertTrue(api.available())
+        val start = api.start()
+        assertEquals(null, api.result(start.receipt, claim))
+        val result = requireNotNull(api.result(start.receipt, claim))
+        assertEquals(result.account.verifiedStatsFmSource, result.source)
+    }
 }

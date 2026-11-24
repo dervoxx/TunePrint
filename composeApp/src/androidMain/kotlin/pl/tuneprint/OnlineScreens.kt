@@ -34,9 +34,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
@@ -64,15 +61,19 @@ fun OnlineScreens(game: OnlineGame) {
                 when {
                     room != null -> OnlineRoom(room, game) { confirmLeave = true }
                     game.playerId != null -> TextButton(onClick = { confirmLeave = true }) { Text("Opuść pokój") }
-                    game.importing || game.preparing || game.choosingSource || game.account.profile?.token == null || game.catalog.isEmpty() -> ImportGate(game)
+                    game.awaitingConnect || game.importing || game.preparing || game.account.profile?.token == null || game.catalog.isEmpty() -> ImportGate(game)
                     game.browsing -> JoinRoomScreen(game.code, game::changeCode, { game.enterRoom(true) }, game::leave,
                         rooms = game.rooms.map { UiRoom(it.code, it.hostName, it.roundCount) },
                         onSelectRoom = { if (!game.busy) { game.changeCode(it); game.enterRoom(true) } },
-                        error = game.message, onRefresh = game::browse, canJoin = !game.busy && game.selectedTrackCount > 0)
+                        error = game.message, onRefresh = game::browse, canJoin = game.canEnterRoom)
                     else -> HomeScreen(game.name, game::changeName, { game.enterRoom(false) }, game::browse,
-                        heading = "Gra ze znajomymi", canEnter = !game.busy && game.selectedTrackCount > 0,
+                        heading = "Gra ze znajomymi", canEnter = game.canEnterRoom,
                         settings = { OnlineSettings(game) },
                         extraActions = {
+                            if (game.account.profile?.verifiedStatsFmSource == null) {
+                                Text("Aby wejść do pokoju, potwierdź swój profil stats.fm.", color = Ink.Muted)
+                                ConnectAction(game)
+                            }
                             game.importMessage?.let {
                                 Text(it)
                                 TextButton(onClick = game::importTopTracks) { Text("Ponów import") }
@@ -105,31 +106,19 @@ fun OnlineScreens(game: OnlineGame) {
 @Composable
 private fun ImportGate(game: OnlineGame) {
     val signedIn = game.account.profile?.token != null
-    var accountName by rememberSaveable { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var register by rememberSaveable { mutableStateOf(false) }
-    var handle by rememberSaveable(game.account.profile?.accountId, game.source) { mutableStateOf(game.source) }
-    LaunchedEffect(signedIn) { if (signedIn) password = "" }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Text("TunePrint", style = MaterialTheme.typography.headlineLarge)
         when {
+            game.awaitingConnect -> {
+                Text("Dokończ logowanie w przeglądarce, a potem wróć do TunePrint.", textAlign = TextAlign.Center)
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                TextButton(onClick = game::cancelVerifiedConnect) { Text("Anuluj połączenie") }
+            }
             !signedIn -> {
-                Text(if (register) "Utwórz konto TunePrint" else "Zaloguj się do TunePrint", style = MaterialTheme.typography.titleLarge)
-                OutlinedTextField(value = accountName, onValueChange = { accountName = it }, singleLine = true,
-                    label = { Text("Nazwa konta") }, enabled = !game.signingIn, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = password, onValueChange = { password = it }, singleLine = true,
-                    label = { Text("Hasło TunePrint") }, visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), enabled = !game.signingIn, modifier = Modifier.fillMaxWidth())
-                if (register) Text("Nazwa: 3–32 litery, cyfry lub . _ -. Hasło: 8–128 znaków.", color = Ink.Muted)
-                Button(onClick = { game.authenticate(accountName, password, register) },
-                    enabled = !game.signingIn && accountName.isNotBlank() && password.isNotEmpty()) {
-                    Text(if (game.signingIn) "Łączenie…" else if (register) "Utwórz konto" else "Zaloguj się")
-                }
-                TextButton(enabled = !game.signingIn, onClick = { register = !register }) {
-                    Text(if (register) "Mam już konto" else "Załóż konto TunePrint")
-                }
+                Text("Zaloguj się do TunePrint", style = MaterialTheme.typography.titleLarge)
+                ConnectAction(game)
             }
             game.preparing || game.importing -> {
                 Text(if (game.preparing) "Apple Music · ${game.importPeriod.label}" else "Pobieranie rankingu ze stats.fm")
@@ -143,17 +132,36 @@ private fun ImportGate(game: OnlineGame) {
                 Text("Możesz przełączyć aplikację.", color = Ink.Muted)
                 TextButton(onClick = game::cancelImport) { Text("Anuluj import") }
             }
+            game.account.profile?.verifiedStatsFmSource != null -> {
+                Text("Twoje utwory ze stats.fm", style = MaterialTheme.typography.titleLarge)
+                Button(onClick = game::importTopTracks) { Text("Odśwież utwory ze stats.fm") }
+                AccountButton(game)
+            }
             else -> {
-                Text("Twoje rankingi ze stats.fm", style = MaterialTheme.typography.titleLarge)
-                OutlinedTextField(value = handle, onValueChange = { handle = it }, singleLine = true,
-                    label = { Text("Publiczny profil stats.fm") }, placeholder = { Text("Nazwa lub link do profilu") },
-                    modifier = Modifier.fillMaxWidth())
-                Button(onClick = { game.importTracks(handle) }, enabled = handle.isNotBlank()) { Text("Pobierz utwory") }
-                if (game.catalog.isNotEmpty()) TextButton(onClick = { game.chooseSource(false) }) { Text("Wróć") }
+                Text("Aby zagrać, potwierdź swój profil stats.fm.", color = Ink.Muted)
+                ConnectAction(game)
                 AccountButton(game)
             }
         }
         game.importMessage?.let { Text(it, textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+    }
+}
+
+@Composable
+private fun ConnectAction(game: OnlineGame, onStart: () -> Unit = {}) {
+    val context = LocalContext.current
+    when (game.connectAvailable) {
+        true -> Button(enabled = !game.signingIn, onClick = {
+            onStart()
+            game.startVerifiedConnect { url ->
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+            }
+        }, modifier = Modifier.fillMaxWidth()) { Text("Połącz ze stats.fm") }
+        false -> {
+            Text("Zweryfikowane logowanie przez stats.fm jest teraz niedostępne.", color = Ink.Muted)
+            TextButton(onClick = game::refreshConnectAvailability) { Text("Sprawdź ponownie") }
+        }
+        null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -291,8 +299,9 @@ private fun AccountButton(game: OnlineGame) {
                 }
                 if (profile != null) {
                     game.source.takeIf { it.isNotBlank() }?.let { Text("Profil stats.fm: $it", color = Ink.Muted) }
-                    OutlinedButton(onClick = { open = false; game.chooseSource(true) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Wybierz profil stats.fm")
+                    if (profile.verifiedStatsFmSource == null) ConnectAction(game) { open = false }
+                    else OutlinedButton(onClick = { open = false; game.importTopTracks() }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Odśwież utwory ze stats.fm")
                     }
                 }
                 OutlinedButton(onClick = { open = false; game.switchAccount() }, modifier = Modifier.fillMaxWidth()) {

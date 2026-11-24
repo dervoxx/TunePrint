@@ -1,5 +1,6 @@
 package pl.tuneprint
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -17,7 +18,19 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         online = ViewModelProvider(this)[OnlineGame::class.java]
+        handleLink(intent)
         setContent { OnlineScreens(online) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleLink(intent)
+    }
+
+    private fun handleLink(intent: Intent) {
+        if (intent.action != Intent.ACTION_VIEW) return
+        online.receiveConnectReturn(intent.dataString)
+        setIntent(Intent(this, MainActivity::class.java))
     }
 
     override fun onResume() {

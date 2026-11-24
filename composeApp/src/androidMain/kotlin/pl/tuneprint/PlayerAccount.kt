@@ -13,17 +13,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
-import okhttp3.MediaType.Companion.toMediaType
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import pl.tuneprint.net.AccountProfile
-
-internal class AccountLoginException(message: String) : IOException(message)
 
 internal class PlayerAccount(directory: File, private val client: OkHttpClient, private val scope: CoroutineScope) {
     private val file = AtomicFile(File(directory, "tuneprint-account.json"))
@@ -37,25 +31,6 @@ internal class PlayerAccount(directory: File, private val client: OkHttpClient, 
     var message by mutableStateOf<String?>(null)
         private set
     val canRetry get() = profile?.token != null
-
-    suspend fun authenticate(name: String, password: String, register: Boolean): AccountProfile = withContext(Dispatchers.IO) {
-        val credentials = buildJsonObject { put("name", name.trim()); put("password", password) }.toString()
-        val path = if (register) "register" else "signin"
-        val request = Request.Builder().url("https://tuneprint.mliczek.com/api/account/$path")
-            .post(credentials.toRequestBody("application/json".toMediaType())).build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw AccountLoginException(when (response.code) {
-                400 -> "Nazwa powinna mieć 3–32 znaki, a hasło 8–128 znaków."
-                401 -> "Nieprawidłowa nazwa konta lub hasło."
-                409 -> "Ta nazwa konta jest już zajęta."
-                429 -> "Zbyt wiele prób. Spróbuj ponownie później."
-                else -> "Nie udało się połączyć z kontem TunePrint."
-            })
-            json.decodeFromString(AccountProfile.serializer(), response.body?.string().orEmpty()).also {
-                if (it.token.isNullOrBlank()) throw AccountLoginException("Brak sesji konta TunePrint.")
-            }
-        }
-    }
 
     private suspend fun fetch(token: String): AccountProfile = withContext(Dispatchers.IO) {
         val request = Request.Builder().header("Authorization", "Bearer $token")

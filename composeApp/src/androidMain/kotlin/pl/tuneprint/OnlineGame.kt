@@ -1,8 +1,6 @@
 package pl.tuneprint
 
 import android.app.Application
-import android.content.Intent
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -61,7 +59,7 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
         private set
     private var pageReply: CompletableDeferred<ServerEvent>? = null
     private var previouslyFound = 0
-    private var importAccount: String? = null
+    private var importCacheSource: String? = null
     private val cachedPages = mutableMapOf<String, kotlinx.serialization.json.JsonObject>()
     private val resolvedTracks = mutableMapOf<String, String?>()
     private var startedImport = false
@@ -134,61 +132,100 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
         saved[nameKey] = name
     }
 
-    fun importTopTracks() = importTracks()
+    private val sourceKey get() = "statsfm." + (account.profile?.accountId ?: account.profile?.name.orEmpty())
+    var source by mutableStateOf(profile.getString(sourceKey, "").orEmpty())
+        private set
+    var choosingSource by mutableStateOf(false)
+        private set
+    var signingIn by mutableStateOf(false)
+        private set
 
-    fun switchAccount() {
-        if (importing || preparing || busy || state != null) return
-        importTracks(switchAccount = true)
+    fun authenticate(accountName: String, password: String, register: Boolean) {
+        if (signingIn || busy || state != null) return
+        signingIn = true
+        importMessage = null
+        viewModelScope.launch {
+            try {
+                val signedIn = account.authenticate(accountName, password, register)
+                clearCatalog()
+                account.store(signedIn)
+                changeName(profile.getString(nameKey, null) ?: signedIn.name)
+                source = profile.getString(sourceKey, "").orEmpty()
+                if (source.isNotBlank()) importTopTracks()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                importMessage = if (error is AccountLoginException) error.message
+                    else "Nie udało się połączyć z kontem TunePrint."
+            } finally { signingIn = false }
+        }
     }
 
-    private fun importTracks(switchAccount: Boolean = false) {
-        if (importing || preparing || busy || state != null) return
+    private fun clearCatalog() {
+        topTracks = emptyList()
+        catalog = emptySet()
+        excludedTracks = emptySet()
+        saved.remove<ArrayList<String>>("excludedTracks")
+        resolvedTracks.clear()
+        cachedPages.clear()
+        importCacheSource = null
+        choosingSource = false
+        startedImport = false
+    }
+
+    fun switchAccount() {
+        if (importing || preparing || busy || state != null || signingIn) return
+        clearCatalog()
+        account.clear()
+        source = ""
+        name = ""
         message = null
+        importMessage = null
+    }
+
+    fun chooseSource(show: Boolean) {
+        if (busy || importing || preparing || state != null) return
+        choosingSource = show
+        importMessage = null
+    }
+
+    fun importTopTracks() = importTracks(source)
+
+    fun importTracks(handle: String) {
+        val target = handle.trim()
+        val credential = account.profile?.token ?: return
+        if (target.isEmpty() || importing || preparing || busy || state != null) return
+        if (importCacheSource != target) {
+            resolvedTracks.clear()
+            cachedPages.clear()
+            importCacheSource = target
+        }
         startedImport = true
-        val app = getApplication<Application>()
+        message = null
         importing = true
         importMessage = null
         importJob = viewModelScope.launch {
             try {
-                val spotify = SpotifyTopTracks(app.getString(R.string.spotify_client_id))
-                var pending: pl.tuneprint.net.AccountProfile? = null
-                val imported = spotify.importTracks(::matchPage, switchAccount, {
-                    pending = account.authorize(it)
-                    if (importAccount != pending?.accountId || importAccount == null) {
-                        resolvedTracks.clear()
-                        cachedPages.clear()
-                    }
-                    importAccount = pending?.accountId
-                }, { importMessage = it }, cachedPages) { address ->
-                    app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address))
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-                if (imported.isEmpty()) throw SpotifyImportException("W rankingach Spotify nie znaleziono nagrań z fragmentem.")
-                val next = requireNotNull(pending)
-                val changed = next.accountId == null || next.accountId != account.profile?.accountId
-                account.store(next)
-                if (changed) {
-                    changeName(next.name.take(20))
-                    profile.edit { putString(nameKey, name) }
+                val imported = StatsFmTopTracks(client).importTracks(target, credential, ::matchPage, { importMessage = it }, cachedPages)
+                if (imported.isEmpty()) throw MusicImportException("W rankingach stats.fm nie znaleziono nagrań z fragmentem w Apple Music.")
+                if (account.profile?.token != credential) return@launch
+                if (target != source) {
                     excludedTracks = emptySet()
                     saved.remove<ArrayList<String>>("excludedTracks")
-                } else {
-                    excludedTracks = excludedTracks.mapTo(mutableSetOf()) { resolvedTracks[it] ?: it }
-                    saved["excludedTracks"] = ArrayList(excludedTracks)
                 }
+                source = target
+                profile.edit { putString(sourceKey, target) }
                 if (importMessage == null) {
                     resolvedTracks.clear()
                     cachedPages.clear()
                 }
+                choosingSource = false
                 topTracks = imported
                 catalog = imported.map { it.recordingKey ?: it.id }.toSet()
-
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (error: SpotifyImportException) {
-                importMessage = error.message
-            } catch (_: android.content.ActivityNotFoundException) {
-                importMessage = "Do logowania potrzebna jest przeglądarka."
+            } catch (error: java.io.IOException) {
+                importMessage = if (error is MusicImportException) error.message else "Nie udało się pobrać rankingu stats.fm. Sprawdź połączenie."
             } catch (_: Exception) {
                 importMessage = "Import nie powiódł się. Sprawdź połączenie i spróbuj ponownie."
             } finally {
@@ -200,6 +237,7 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
     }
 
     fun cancelImport() {
+        if (preparing) closeSocket()
         importJob?.cancel()
     }
 
@@ -395,7 +433,7 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
 
     private fun showRequestError(reason: String) {
         if (preparing) {
-            pageReply?.completeExceptionally(SpotifyImportException(reason))
+            pageReply?.completeExceptionally(MusicImportException(reason))
         } else message = reason
     }
 
@@ -486,7 +524,7 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
     private fun ensureStartup() {
         if (!foreground) return
         if (token != null) connectForSession()
-        else if (!startedImport) importTracks()
+        else if (!startedImport && account.profile?.token != null && source.isNotBlank()) importTopTracks()
     }
 
     fun pause() {

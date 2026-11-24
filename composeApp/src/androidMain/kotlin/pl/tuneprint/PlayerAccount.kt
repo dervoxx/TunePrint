@@ -13,12 +13,17 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import okhttp3.MediaType.Companion.toMediaType
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import pl.tuneprint.net.AccountProfile
+
+internal class AccountLoginException(message: String) : IOException(message)
 
 internal class PlayerAccount(directory: File, private val client: OkHttpClient, private val scope: CoroutineScope) {
     private val file = AtomicFile(File(directory, "tuneprint-account.json"))
@@ -33,20 +38,39 @@ internal class PlayerAccount(directory: File, private val client: OkHttpClient, 
         private set
     val canRetry get() = profile?.token != null
 
-    suspend fun authorize(access: String): AccountProfile = fetch(access, true).also {
-        if (it.token.isNullOrBlank()) throw IOException("Brak sesji konta.")
+    suspend fun authenticate(name: String, password: String, register: Boolean): AccountProfile = withContext(Dispatchers.IO) {
+        val credentials = buildJsonObject { put("name", name.trim()); put("password", password) }.toString()
+        val path = if (register) "register" else "signin"
+        val request = Request.Builder().url("https://tuneprint.mliczek.com/api/account/$path")
+            .post(credentials.toRequestBody("application/json".toMediaType())).build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw AccountLoginException(when (response.code) {
+                400 -> "Nazwa powinna mieć 3–32 znaki, a hasło 8–128 znaków."
+                401 -> "Nieprawidłowa nazwa konta lub hasło."
+                409 -> "Ta nazwa konta jest już zajęta."
+                429 -> "Zbyt wiele prób. Spróbuj ponownie później."
+                else -> "Nie udało się połączyć z kontem TunePrint."
+            })
+            json.decodeFromString(AccountProfile.serializer(), response.body?.string().orEmpty()).also {
+                if (it.token.isNullOrBlank()) throw AccountLoginException("Brak sesji konta TunePrint.")
+            }
+        }
     }
 
-    private suspend fun fetch(token: String, login: Boolean): AccountProfile = withContext(Dispatchers.IO) {
-        val base = "https://tuneprint.mliczek.com/api/account"
-        val request = Request.Builder().header("Authorization", "Bearer $token").apply {
-            if (login) url("$base/login").post(ByteArray(0).toRequestBody()) else url(base)
-        }.build()
+    private suspend fun fetch(token: String): AccountProfile = withContext(Dispatchers.IO) {
+        val request = Request.Builder().header("Authorization", "Bearer $token")
+            .url("https://tuneprint.mliczek.com/api/account").build()
         client.newCall(request).execute().use { response ->
             if (response.code == 401) throw ExpiredAccount()
             if (!response.isSuccessful) throw IOException()
             json.decodeFromString(AccountProfile.serializer(), response.body?.string().orEmpty())
         }
+    }
+
+    fun clear() {
+        file.delete()
+        profile = null
+        message = null
     }
 
     fun store(account: AccountProfile) {
@@ -68,7 +92,7 @@ internal class PlayerAccount(directory: File, private val client: OkHttpClient, 
         loading = true
         scope.launch {
             try {
-                val updated = fetch(token, false)
+                val updated = fetch(token)
                 if (profile?.token == token) store(updated.copy(token = token))
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -76,7 +100,7 @@ internal class PlayerAccount(directory: File, private val client: OkHttpClient, 
                 if (profile?.token == token) {
                     profile = null
                     file.delete()
-                    message = "Sesja konta wygasła. Zaloguj się ponownie przez Spotify."
+                    message = "Sesja konta wygasła. Zaloguj się ponownie do TunePrint."
                 }
             } catch (_: IOException) {
                 if (profile?.token == token) message = "Nie udało się połączyć z kontem. Spróbuj ponownie."

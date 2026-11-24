@@ -33,7 +33,7 @@ internal class AppleCatalog(private val search: (suspend (ImportTrack) -> Record
     private val stripes = Array(64) { Mutex() }
     private val batches = Semaphore(16)
     private val connections = Semaphore(4)
-    private val idPattern = Regex("[A-Za-z0-9]{22}")
+    private val idPattern = Regex("(?:[A-Za-z0-9]{22}|statsfm-[0-9]{1,19})")
 
     suspend fun resolve(tracks: List<ImportTrack>, onUnavailable: ((String) -> Unit)? = null, onProgress: suspend (CatalogProgress) -> Unit = {}): Map<String, Recording> {
         require(tracks.size in 1..100 && tracks.all { track ->

@@ -4,10 +4,10 @@ import kotlinx.serialization.Serializable
 import java.net.URI
 
 @Serializable
-enum class RankingPeriod(val spotify: String, val label: String) {
-    LONG("long_term", "All-time (ranking Spotify)"),
-    MEDIUM("medium_term", "Ostatnie 6 miesięcy"),
-    SHORT("short_term", "Ostatni miesiąc"),
+enum class RankingPeriod(val statsRange: String, val label: String) {
+    LONG("lifetime", "Długi okres (stats.fm)"),
+    MEDIUM("months", "Ostatnie 6 miesięcy"),
+    SHORT("weeks", "Ostatni miesiąc"),
 }
 
 @Serializable

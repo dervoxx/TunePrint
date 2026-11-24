@@ -1,4 +1,5 @@
 import {importRankings, publicHandle, periods} from './statsfm.js?v=__WEB_VERSION__';
+import {connectAvailable, verifiedConnection} from './statsfm-connect.js?v=__WEB_VERSION__';
 import {RoundAudio} from './round-audio.js?v=__WEB_VERSION__';
 
 const view = document.querySelector('#view');
@@ -47,7 +48,7 @@ const filterNames = {LONG:'All-time', MEDIUM:'6 miesięcy', SHORT:'Miesiąc'};
 let libraryPeriod = '';
 const tileCheck=`<span class="tile-check" aria-hidden="true">${icon('check')}</span>`;
 function selectedTracks(){return tracks.filter(track=>!excludedTracks.has(track.recordingKey || track.id));}
-function canEnter(){return !!account?.token && !!nickname.trim() && selectedTracks().length>0;}
+function canEnter(){return !!account?.token && !!account.verifiedStatsFmSource && !!nickname.trim() && selectedTracks().length>0;}
 function refreshLibrary(){
     const count=selectedTracks().length;
     for(const el of view.querySelectorAll('[data-count]'))el.textContent=count+' z '+tracks.length;
@@ -60,13 +61,20 @@ function refreshLibrary(){
 let account=storedIdentity?.account ?? read('tp.account',null);
 let source=storedIdentity?.source || '';
 let retryCheckpoint=storedIdentity?.retry?.user ? storedIdentity.retry : null;
-let editingSource=false, register=false;
+let canConnect=null;
+const connection=verifiedConnection(text=>{render();message(text);},async ({account:profile,source:handle})=>{
+    const verified=publicHandle(handle);
+    if(!account || !profile.accountId || account.accountId!==profile.accountId)clearIdentity();
+    nickname ||= profile.name.slice(0,20);
+    storeAccount({...profile,verifiedStatsFmSource:verified},profile.token);
+    try{await loadTracks(verified);}catch(error){message(error.message);}
+});
 let profileRequest=0;
 function clearIdentity(){
     profileRequest++;
     nickname='';sessionStorage.removeItem('tp.nick');localStorage.removeItem('nick');
     account=null; tracks=[]; excludedTracks.clear(); libraryPeriod='';
-    source=''; retryCheckpoint=null; editingSource=false;
+    source=''; retryCheckpoint=null;
     for(const key of ['tp.identity','tp.account','tracks','excludedTracks','tp.partial','tp.importRetry'])sessionStorage.removeItem(key);
 }
 async function accountRequest(path,method,token){
@@ -104,7 +112,7 @@ function accountBody(){
         ['device-gamepad-2','Gry',stats.games],['trophy','Wygrane',stats.wins],['check','Odgadnięte',stats.guessed],
         ['list-numbers','Rundy',stats.rounds],['target','Trafność',hitPercent+'%']
     ].map(([symbol,label,value])=>`<div><dt>${icon(symbol)}${label}</dt><dd>${safe(value ?? 0)}</dd></div>`).join('')}</dl>
-        <div class="account-actions">${btn('edit-source',source?'Zmień profil stats.fm':'Importuj ze stats.fm')}${btn('signout','Wyloguj się')}</div>`;
+        <div class="account-actions">${account.verifiedStatsFmSource?btn('reload-verified','Odśwież utwory ze stats.fm'):''}${btn('signout','Wyloguj się')}</div>`;
 }
 function accountPanel(){
     return `<button id="open-account" data-open-dialog="profile-modal" aria-haspopup="dialog" class="home-card account-panel">${accountIdentity()}${icon('chevron-right')}</button>
@@ -477,32 +485,35 @@ function brandPanel(home = false) {
     return `<div class="brand-art ${home ? 'home-brand' : 'gate-brand'}"><div class="soundprint" aria-hidden="true"></div>
         <div class="brand-copy"><h1 class="wordmark">TunePrint</h1>${home ? '<p>Gra ze znajomymi</p>' : ''}</div></div>`;
 }
+function statsfmButton(){
+    if(canConnect===null)return '<p role="status">Sprawdzanie dostępności logowania…</p>';
+    if(!canConnect)return '<p role="status">Logowanie przez stats.fm jest chwilowo niedostępne.</p>';
+    return btn('verified-connect','Zaloguj przez stats.fm',true);
+}
 function render(){
     syncSettings();
     document.body.classList.toggle('playing',!!room);
-    document.body.dataset.screen=room?.phase || (importing || editingSource || !account?.token || !tracks.length ? 'AUTH' : 'HOME');
+    document.body.dataset.screen=room?.phase || (connection.pending || importing || !account?.token || !tracks.length ? 'AUTH' : 'HOME');
     if(room){renderRoom();return;}
-    if(importing || !account?.token || !tracks.length || editingSource){
+    if(connection.pending || importing || !account?.token || !tracks.length){
         let content;
-        if(importing){
+        if(connection.pending){
+            content=`<h2>Logowanie przez stats.fm</h2><p>Dokończ logowanie na otwartej stronie, a potem wróć do TunePrint.</p>
+                ${btn('cancel-connect','Anuluj połączenie')}`;
+        }else if(importing){
             const {period,before=0,total,checked=0,found=0}=importing;
             content=`<h2>Import utworów</h2><p>${safe(periods[period] || 'Rankingi stats.fm')}</p>
                 <progress aria-label="Postęp sprawdzania fragmentów" ${total?`max="${total}" value="${checked}"`:''}></progress>
                 <p>${total?`Apple Music · sprawdzono ${checked} z ${total}`:'Pobieranie rankingu stats.fm…'}<br>
                     Fragmenty z tego okresu: ${Math.min(50,before+found)}/50</p>`;
         }else if(!account?.token){
-            content=`<h2>${register?'Załóż konto TunePrint':'Zaloguj się do TunePrint'}</h2>
-                <form id="account-form" class="auth-form">
-                    <label>Nazwa użytkownika<input name="name" autocomplete="username" autocapitalize="none" minlength="3" maxlength="32" required></label>
-                    <label>Hasło<input name="password" type="password" autocomplete="${register?'new-password':'current-password'}" minlength="8" maxlength="128" required></label>
-                    <button class="primary" type="submit">${register?'Utwórz konto':'Zaloguj się'}</button>
-                </form>${btn('auth-mode',register?'Mam już konto':'Załóż konto')}`;
+            content=`<h2>Zaloguj się do TunePrint</h2>${statsfmButton()}`;
+        }else if(account.verifiedStatsFmSource){
+            content=`<h2>Twoje utwory ze stats.fm</h2><p>Połączony profil: ${safe(account.verifiedStatsFmSource)}</p>
+                ${btn('reload-verified','Wczytaj utwory ponownie',true)}${btn('signout','Wyloguj się')}`;
         }else{
-            content=`<h2>Twoje utwory ze stats.fm</h2><form id="source-form" class="auth-form">
-                <label>Publiczny profil stats.fm<input name="source" autocapitalize="none" autocomplete="off" spellcheck="false"
-                    placeholder="@nazwa lub link do profilu" value="${safe(retryCheckpoint?.user || source)}" required></label>
-                <button class="primary" type="submit">Wczytaj utwory</button></form>
-                ${tracks.length?btn('cancel-source','Wróć'):btn('signout','Wyloguj się')}`;
+            content=`<h2>Połącz profil muzyczny</h2><p>Zaloguj się przez stats.fm, aby wczytać swoje utwory.</p>
+                ${statsfmButton()}${btn('signout','Wyloguj się')}`;
         }
         view.innerHTML=`<div class="gate">${brandPanel()}<section class="gate-content">${content}</section></div>`;
         return;
@@ -531,7 +542,7 @@ function render(){
             <span class="track-meta"><strong>${safe(t.title)}</strong><span>${safe(t.artists.join(', '))}</span><small>${t.periods.map(p=>safe(filterNames[p])).join(' · ')}</small></span>
             ${tileCheck}</label>${/^[A-Za-z0-9]{22}$/.test(t.id)?`<a class="spotify-link" aria-label="Otwórz w Spotify: ${safe(t.title)} — ${safe(t.artists.join(', '))}" target="_blank" rel="noopener noreferrer" href="https://open.spotify.com/track/${t.id}">Otwórz w Spotify ${icon('external-link')}</a>`:''}</div>`).join('')}</div></div></dialog>
         <div class="actions home-actions">${btn('create','Utwórz pokój',true,!canEnter())}${btn('list','Dołącz do pokoju',false,!canEnter())}</div>
-        ${retryCheckpoint?btn('retry-import','Ponów import'):''}${accountPanel()}`;
+        ${!account.verifiedStatsFmSource?statsfmButton():''}${retryCheckpoint&&account.verifiedStatsFmSource?btn('retry-import','Ponów import'):''}${accountPanel()}`;
     refreshLibrary();
 }
 function renderRoom(){
@@ -670,36 +681,13 @@ view.onchange=e=>{
     }
     if(el.closest('#guess') && el.type==='checkbox'){if(el.checked)owners.add(el.value);else owners.delete(el.value);guess('draft');}
 };
-view.onsubmit=async e=>{
+view.onsubmit=e=>{
     e.preventDefault();
-    const form=e.target;
-    if(form.id==='guess'){guess('answer');return;}
-    if(submitting)return;
-    const data=new FormData(form);
-    const submit=form.querySelector('[type=submit]');
-    try{
-        submitting=true;submit.disabled=true;submit.setAttribute('aria-busy','true');message();
-        if(form.id==='source-form'){await loadTracks(publicHandle(data.get('source')));return;}
-        if(form.id!=='account-form')return;
-        const name=data.get('name').trim().normalize('NFKC');
-        if(!/^[\p{L}\p{N}._-]{3,32}$/u.test(name))throw Error('Nazwa musi mieć od 3 do 32 liter, cyfr lub znaków . _ -');
-        if(!data.get('password').trim())throw Error('Hasło nie może składać się wyłącznie ze spacji.');
-        const response=await fetch('/api/account/'+(register?'register':'signin'),{
-            method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',signal:AbortSignal.timeout(20000),
-            body:JSON.stringify({name,password:data.get('password')})
-        });
-        if(!response.ok)throw Error(({401:'Nieprawidłowa nazwa lub hasło.',409:'Ta nazwa jest już zajęta.',
-            429:'Zbyt wiele prób. Spróbuj później.'})[response.status] || 'Nie udało się zalogować do konta TunePrint.');
-        const profile=await response.json();
-        if(!profile.token)throw Error('Nie otrzymano sesji TunePrint.');
-        clearIdentity();register=false;nickname=profile.name.slice(0,20);storeAccount(profile,profile.token);render();
-        view.querySelector('[name=source]')?.focus();
-    }catch(error){message(error.message);}finally{
-        submitting=false;
-        if(submit?.isConnected){submit.disabled=false;submit.removeAttribute('aria-busy');}
-    }
+    if(e.target.id==='guess')guess('answer');
 };
 view.onclick=async e=>{
+    if(e.target.closest('#cancel-connect')){connection.cancel();return;}
+    if(e.target.closest('#verified-connect')){if(canConnect)void connection.start();return;}
     const trigger=e.target.closest('[data-open-dialog]');
     if(trigger){
         const dialog=document.getElementById(trigger.dataset.openDialog);
@@ -708,17 +696,16 @@ view.onclick=async e=>{
         if(dialog.id==='profile-modal')void refreshAccount();
         return;
     }
-    const el=e.target.closest('button');if(!el || submitting || el.closest('#guess') || el.form?.classList.contains('auth-form'))return;
+    const el=e.target.closest('button');if(!el || submitting || el.closest('#guess'))return;
     message();
     const waiting = ['create','join','list','retry-import','copy'].includes(el.id) || el.hasAttribute('data-join');
     if(waiting) { el.disabled=true; el.setAttribute('aria-busy','true'); }
     try{
         submitting=true;
-        if(el.id==='auth-mode'){register=!register;render();view.querySelector('[name=name]').focus();return;}
-        if(el.id==='signout'){clearIdentity();rooms=null;register=false;render();return;}
-        if(el.id==='edit-source'){editingSource=true;render();view.querySelector('[name=source]').focus();return;}
-        if(el.id==='cancel-source'){editingSource=false;render();return;}
-        if(el.id==='retry-import'){await loadTracks(retryCheckpoint.user);return;}
+        if(el.id==='signout'){clearIdentity();rooms=null;render();return;}
+        if(el.id==='retry-import' || el.id==='reload-verified'){
+            await loadTracks(account?.verifiedStatsFmSource || retryCheckpoint.user);return;
+        }
         if(el.id==='back'){history.back();return;}
         if(el.dataset.period){libraryPeriod=libraryPeriod===el.dataset.period?'':el.dataset.period;refreshLibrary();return;}
         if(el.id==='list'){await openDirectory();return;}
@@ -764,15 +751,20 @@ async function loadTracks(user){
             batch=>request({type:'import',tracks:batch,accountToken:token,reportProgress:true},'catalog'),progress,saveIdentity);
         if(token!==account?.token)return;
         if(source!==user)excludedTracks.clear();
-        tracks=result.tracks;source=user;retryCheckpoint=result.partial?checkpoint:null;editingSource=false;libraryPeriod='';
+        tracks=result.tracks;source=user;retryCheckpoint=result.partial?checkpoint:null;libraryPeriod='';
         saveIdentity();
         if(result.partial)message('Import częściowy. Ponów import, aby uzupełnić rankingi.');
     }catch(error){
-        if(error.status===401){clearIdentity();}else if(token===account?.token){editingSource=true;}
+        if(error.status===401 && token===account?.token)clearIdentity();
         throw error;
     }finally{importing=null;render();}
 }
 render();
+connection.resume();
+void connectAvailable().then(available=>{
+    canConnect=available;
+    if(!connection.pending && !room && !importing && (!account?.token || !tracks.length))render();
+});
 if(membership)resume();
 else if(history.state?.screen==='directory' && account?.token && tracks.length)openDirectory().catch(error=>message(error.message));
-else if(account?.token)void refreshAccount();
+else if(account?.token && !connection.pending)void refreshAccount();

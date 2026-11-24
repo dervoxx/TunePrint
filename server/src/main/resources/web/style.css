@@ -188,9 +188,6 @@ body[data-screen="FINISHED"] .track-card { background: transparent; }
   .wave { background: radial-gradient(circle, currentColor 1.5px, transparent 2px) left center / calc(100% / 24) 4px repeat-x; }
 }
 
-.auth-form { width: 100%; max-width: 26rem; text-align: start; }
-.auth-form label { color: var(--text); font-weight: 700; }
-.gate .auth-form .primary { color: white; background: var(--primary); }
 .gate-content > :is(#auth-mode, #cancel-source, #signout) {
     color: var(--highlight); background: transparent; border: 1px solid var(--muted);
 }

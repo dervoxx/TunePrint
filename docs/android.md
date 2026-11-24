@@ -39,3 +39,8 @@ a aktywność i manifest Androida w `composeApp/src/androidMain/`.
 
 Aplikacja łączy się z `wss://tuneprint.mliczek.com/game`. Testy aplikacji uruchamia
 `./gradlew :composeApp:testDebugUnitTest`.
+
+Na Windows test `python tools/mixed_e2e.py` rozgrywa mecz na uruchomionym
+emulatorze Androida i w dwóch sesjach Chrome. Wymaga Python Playwright,
+lokalnego SDK Androida i pobranych zależności Gradle. Używa oddzielnego
+pakietu Androida, lokalnego serwera oraz trzech kont testowych.

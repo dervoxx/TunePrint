@@ -728,12 +728,15 @@ if(params.has('state')){
             return profile;
         },()=>checkpoint.pages ??= {});
         const changed=!result.profile.accountId || result.profile.accountId!==account?.accountId;
-        const next={account:result.profile,tracks:result.tracks,excluded:changed?[]:[...excludedTracks],
+        const excluded=changed ? [] : [...new Set([...excludedTracks].map(id=>checkpoint.matches[id] || id))];
+        const next={account:result.profile,tracks:result.tracks,excluded,
             nickname:changed?result.profile.name.slice(0,20):nickname,retry:result.partial?checkpoint:null};
         sessionStorage.setItem('tp.identity',JSON.stringify(next));
         profileRequest++;
         account=next.account; tracks=next.tracks; nickname=next.nickname; retryCheckpoint=next.retry;
-        if(changed){excludedTracks.clear();libraryPeriod='';}
+        excludedTracks.clear();
+        for(const key of excluded)excludedTracks.add(key);
+        if(changed)libraryPeriod='';
         for(const key of ['tp.account','tracks','tp.nick','excludedTracks','tp.partial','tp.importRetry'])sessionStorage.removeItem(key);
         localStorage.removeItem('nick');
         if(result.partial)message('Import częściowy. Ponów import, aby uzupełnić rankingi.');

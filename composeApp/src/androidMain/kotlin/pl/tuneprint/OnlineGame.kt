@@ -172,6 +172,9 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
                     profile.edit { putString(nameKey, name) }
                     excludedTracks = emptySet()
                     saved.remove<ArrayList<String>>("excludedTracks")
+                } else {
+                    excludedTracks = excludedTracks.mapTo(mutableSetOf()) { resolvedTracks[it] ?: it }
+                    saved["excludedTracks"] = ArrayList(excludedTracks)
                 }
                 if (importMessage == null) {
                     resolvedTracks.clear()

@@ -86,7 +86,9 @@ internal class Accounts(
     }
 
     @Synchronized
-    fun profile(token: String): AccountProfile? = identify(token)?.let { entries().getValue(it).profile }
+    fun profile(token: String): AccountProfile? = identify(token)?.let { id ->
+        entries().getValue(id).profile.copy(accountId = id)
+    }
 
     private val journalPrefix = file.fileName.toString() + ".match-"
 

@@ -52,6 +52,7 @@ html:has(dialog[open]) { overflow: hidden; }
 .game-dialog .catalog { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 10px; max-height: none; overflow: hidden; border-radius: 0; padding: 14px 16px 8px; }
 .catalog-caption { justify-content: space-between; color: var(--muted); font-size: 14px; }
 .catalog-caption strong { color: var(--text); font-variant-numeric: tabular-nums; }
+.catalog-caption .spotify-logo { width: 76px; height: auto; margin: 0; }
 .period-filters { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; }
 .period-filters button { min-width: 0; min-height: 44px; padding: 6px 2px; font-size: 14px; }
 .period-filters button[aria-pressed="true"] { background: var(--raised); border-color: var(--highlight); color: var(--highlight); }

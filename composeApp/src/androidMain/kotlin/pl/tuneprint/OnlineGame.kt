@@ -1,6 +1,8 @@
 package pl.tuneprint
 
 import android.app.Application
+import android.content.Intent
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -59,10 +61,9 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
         private set
     private var pageReply: CompletableDeferred<ServerEvent>? = null
     private var previouslyFound = 0
-    private var importCacheSource: String? = null
+    private var importAccount: String? = null
     private val cachedPages = mutableMapOf<String, kotlinx.serialization.json.JsonObject>()
     private val resolvedTracks = mutableMapOf<String, String?>()
-    private var startedImport = false
     var importing by mutableStateOf(false)
         private set
     var importMessage by mutableStateOf<String?>(null)
@@ -132,184 +133,60 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
         saved[nameKey] = name
     }
 
-    private val sourceKey get() = "statsfm." + (account.profile?.accountId ?: account.profile?.name.orEmpty())
-    var source by mutableStateOf(account.profile?.verifiedStatsFmSource ?: profile.getString(sourceKey, "").orEmpty())
-        private set
-    var signingIn by mutableStateOf(false)
-        private set
-
-    private val connectApi = StatsFmConnect(client)
-    private data class PendingConnect(val expires: Long, val receipt: String, val claim: String? = null)
-    private val receiptFile = android.util.AtomicFile(java.io.File(application.noBackupFilesDir, "statsfm-connect"))
-    private var pendingReceipt by mutableStateOf(runCatching {
-        receiptFile.readFully().decodeToString().split('\n', limit = 3).let { lines ->
-            PendingConnect(lines[0].toLong(), lines[1], lines.getOrNull(2)?.takeIf { it.isNotBlank() }).takeIf { it.receipt.isNotBlank() }
-        }
-    }.getOrNull())
-    private var connectJob: Job? = null
-    private var configJob: Job? = null
-    var connectAvailable by mutableStateOf<Boolean?>(null)
-        private set
-    val awaitingConnect get() = pendingReceipt != null
-    private fun storeLogin(profileData: pl.tuneprint.net.AccountProfile) {
-        clearCatalog()
-        account.store(profileData)
-        changeName(profile.getString(nameKey, null) ?: profileData.name)
-        source = profileData.verifiedStatsFmSource ?: profile.getString(sourceKey, "").orEmpty()
-    }
-
-    fun startVerifiedConnect(openBrowser: (String) -> Unit) {
-        if (connectAvailable != true || awaitingConnect || signingIn || importing || preparing || busy || state != null) return
-        signingIn = true
-        importMessage = null
-        viewModelScope.launch {
-            try {
-                val start = connectApi.start()
-                val deadline = System.currentTimeMillis() + 5 * 60_000L
-                savePending(PendingConnect(deadline, start.receipt))
-                openBrowser(start.url)
-                pollConnect()
-            } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) {
-                cancelVerifiedConnect()
-                importMessage = "Nie udało się otworzyć logowania. Spróbuj ponownie."
-            } finally { signingIn = false }
-        }
-    }
-
-    private fun savePending(pending: PendingConnect) {
-        val out = receiptFile.startWrite()
-        try {
-            out.write("${pending.expires}\n${pending.receipt}\n${pending.claim.orEmpty()}".encodeToByteArray())
-            receiptFile.finishWrite(out)
-        } catch (error: java.io.IOException) {
-            receiptFile.failWrite(out)
-            throw error
-        }
-        pendingReceipt = pending
-    }
-
-    fun receiveConnectReturn(link: String?) {
-        val pending = pendingReceipt ?: return
-        val claim = statsFmClaim(link) ?: return
-        if (claim == pending.claim) return
-        try {
-            savePending(pending.copy(claim = claim))
-            connectJob?.cancel()
-            connectJob = null
-            pollConnect()
-        } catch (_: java.io.IOException) {
-            cancelVerifiedConnect()
-            importMessage = "Nie udało się zapisać logowania. Połącz się ponownie."
-        }
-    }
-
-    fun cancelVerifiedConnect() {
-        connectJob?.cancel()
-        connectJob = null
-        val receipt = pendingReceipt?.receipt
-        receiptFile.delete()
-        pendingReceipt = null
-        if (receipt != null) viewModelScope.launch {
-            try { connectApi.cancel(receipt) } catch (_: java.io.IOException) { }
-        }
-    }
-
-    private fun pollConnect() {
-        val pending = pendingReceipt ?: return
-        if (!foreground || connectJob?.isActive == true) return
-        connectJob = viewModelScope.launch {
-            var delayMs = 1500L
-            while (foreground && pending == pendingReceipt && System.currentTimeMillis() < pending.expires) {
-                try {
-                    val verified = pending.claim?.let { connectApi.result(pending.receipt, it) }
-                    if (verified != null && pending == pendingReceipt) {
-                        val verifiedSource = verified.source
-                        storeLogin(verified.account.copy(verifiedStatsFmSource = verifiedSource))
-                        source = verifiedSource
-                        profile.edit(commit = true) { putString(sourceKey, source) }
-                        receiptFile.delete()
-                        pendingReceipt = null
-                        if (source.isNotEmpty()) importTopTracks()
-                        return@launch
-                    }
-                    delayMs = 1500L
-                } catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: MissingSpotifyLink) {
-                    receiptFile.delete()
-                    pendingReceipt = null
-                    importMessage = "Połącz Spotify w stats.fm i spróbuj ponownie."
-                    return@launch
-                }
-                catch (_: ConnectExpired) { break }
-                catch (_: Exception) { delayMs = (delayMs * 2).coerceAtMost(8000) }
-                kotlinx.coroutines.delay(delayMs)
-            }
-            if (pending == pendingReceipt && foreground) {
-                receiptFile.delete()
-                pendingReceipt = null
-                importMessage = "Logowanie wygasło lub zostało anulowane. Spróbuj ponownie."
-            }
-        }
-    }
-
-    private fun clearCatalog() {
-        topTracks = emptyList()
-        catalog = emptySet()
-        excludedTracks = emptySet()
-        saved.remove<ArrayList<String>>("excludedTracks")
-        resolvedTracks.clear()
-        cachedPages.clear()
-        importCacheSource = null
-        startedImport = false
-    }
+    fun importTopTracks() = importTracks()
 
     fun switchAccount() {
-        if (importing || preparing || busy || state != null || signingIn) return
-        clearCatalog()
-        account.clear()
-        source = ""
-        name = ""
-        message = null
-        importMessage = null
+        if (importing || preparing || busy || state != null) return
+        importTracks(switchAccount = true)
     }
 
-    fun importTopTracks() = importTracks(source)
-
-    private fun importTracks(handle: String) {
-        val target = account.profile?.verifiedStatsFmSource ?: handle.trim()
-        val credential = account.profile?.token ?: return
-        if (target.isEmpty() || importing || preparing || busy || state != null) return
-        if (importCacheSource != target) {
-            resolvedTracks.clear()
-            cachedPages.clear()
-            importCacheSource = target
-        }
-        startedImport = true
+    private fun importTracks(switchAccount: Boolean = false) {
+        if (importing || preparing || busy || state != null) return
         message = null
+        val app = getApplication<Application>()
         importing = true
         importMessage = null
         importJob = viewModelScope.launch {
             try {
-                val imported = StatsFmTopTracks(client).importTracks(target, credential, ::matchPage, { importMessage = it }, cachedPages)
-                if (imported.isEmpty()) throw MusicImportException("W rankingach nie znaleziono nagrań z fragmentem w Apple Music.")
-                if (account.profile?.token != credential) return@launch
-                if (target != source) {
+                val spotify = SpotifyTopTracks(app.getString(R.string.spotify_client_id))
+                var pending: pl.tuneprint.net.AccountProfile? = null
+                val imported = spotify.importTracks(::matchPage, switchAccount, {
+                    pending = account.authorize(it)
+                    if (importAccount != pending?.accountId || importAccount == null) {
+                        resolvedTracks.clear()
+                        cachedPages.clear()
+                    }
+                    importAccount = pending?.accountId
+                }, { importMessage = it }, cachedPages) { address ->
+                    app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                if (imported.isEmpty()) throw SpotifyImportException("W rankingach Spotify nie znaleziono nagrań z fragmentem.")
+                val next = requireNotNull(pending)
+                val changed = next.accountId == null || next.accountId != account.profile?.accountId
+                account.store(next)
+                if (changed) {
+                    changeName(next.name.take(20))
+                    profile.edit { putString(nameKey, name) }
                     excludedTracks = emptySet()
                     saved.remove<ArrayList<String>>("excludedTracks")
+                } else {
+                    excludedTracks = excludedTracks.mapTo(mutableSetOf()) { resolvedTracks[it] ?: it }
+                    saved["excludedTracks"] = ArrayList(excludedTracks)
                 }
-                source = target
-                profile.edit { putString(sourceKey, target) }
                 if (importMessage == null) {
                     resolvedTracks.clear()
                     cachedPages.clear()
                 }
                 topTracks = imported
                 catalog = imported.map { it.recordingKey ?: it.id }.toSet()
+
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (error: java.io.IOException) {
-                importMessage = if (error is MusicImportException) error.message else "Nie udało się pobrać rankingu muzycznego. Sprawdź połączenie."
+            } catch (error: SpotifyImportException) {
+                importMessage = error.message
+            } catch (_: android.content.ActivityNotFoundException) {
+                importMessage = "Do logowania potrzebna jest przeglądarka."
             } catch (_: Exception) {
                 importMessage = "Import nie powiódł się. Sprawdź połączenie i spróbuj ponownie."
             } finally {
@@ -321,7 +198,6 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
     }
 
     fun cancelImport() {
-        if (preparing) closeSocket()
         importJob?.cancel()
     }
 
@@ -372,17 +248,14 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
         saved["code"] = code
     }
 
-    val canEnterRoom get() = !account.profile?.token.isNullOrBlank() && !account.profile?.verifiedStatsFmSource.isNullOrBlank() &&
-        !busy && !awaitingConnect && !signingIn && selectedTrackCount > 0
-
     fun browse() {
-        if (!canEnterRoom) return
+        if (account.profile?.token == null || busy || selectedTrackCount == 0) return
         browsing = true
         requestEntry(ClientCommand("list"))
     }
 
     fun enterRoom(join: Boolean) {
-        if (!canEnterRoom || name.isBlank()) return
+        if (account.profile?.token == null || busy || name.isBlank() || selectedTrackCount == 0) return
         requestEntry(ClientCommand(if (join) "join" else "create", name = name.trim(),
             code = if (join) code else null,
             tracks = topTracks.filter { trackSelected(it.recordingKey ?: it.id) }, accountToken = account.profile?.token))
@@ -520,7 +393,7 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
 
     private fun showRequestError(reason: String) {
         if (preparing) {
-            pageReply?.completeExceptionally(MusicImportException(reason))
+            pageReply?.completeExceptionally(SpotifyImportException(reason))
         } else message = reason
     }
 
@@ -561,7 +434,6 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
         message = null
         changeCode("")
         clearDraft()
-        ensureStartup()
     }
 
     private fun clearDraft() {
@@ -604,25 +476,8 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
 
     fun resume() {
         foreground = true
-        if (pendingReceipt != null) pollConnect()
-        else if (token == null) refreshConnectAvailability()
-        ensureStartup()
-        restartClock()
-    }
-
-    fun refreshConnectAvailability() {
-        if (configJob?.isActive == true) return
-        configJob = viewModelScope.launch {
-            try { connectAvailable = connectApi.available() }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { connectAvailable = false }
-        }
-    }
-
-    private fun ensureStartup() {
-        if (!foreground || awaitingConnect) return
         if (token != null) connectForSession()
-        else if (!startedImport && account.profile?.token != null && source.isNotBlank()) importTopTracks()
+        restartClock()
     }
 
     fun pause() {

@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -45,7 +46,6 @@ import pl.tuneprint.net.ClientCommand
 import pl.tuneprint.net.RoomState
 import pl.tuneprint.ui.*
 
-private val spotifyTrackId = Regex("[a-zA-Z0-9]{22}")
 private val modes = mapOf("OWNERS" to "Właściciele", "TITLE" to "Tytuł", "ARTIST" to "Wykonawca")
 
 @Composable
@@ -61,19 +61,15 @@ fun OnlineScreens(game: OnlineGame, onAbout: () -> Unit) {
                 when {
                     room != null -> OnlineRoom(room, game) { confirmLeave = true }
                     game.playerId != null -> TextButton(onClick = { confirmLeave = true }) { Text("Opuść pokój") }
-                    game.awaitingConnect || game.importing || game.preparing || game.account.profile?.token == null || game.catalog.isEmpty() -> ImportGate(game, onAbout)
+                    game.importing || game.preparing || game.account.profile?.token == null || game.catalog.isEmpty() -> SpotifyGate(game, onAbout)
                     game.browsing -> JoinRoomScreen(game.code, game::changeCode, { game.enterRoom(true) }, game::leave,
                         rooms = game.rooms.map { UiRoom(it.code, it.hostName, it.roundCount) },
                         onSelectRoom = { if (!game.busy) { game.changeCode(it); game.enterRoom(true) } },
-                        error = game.message, onRefresh = game::browse, canJoin = game.canEnterRoom)
+                        error = game.message, onRefresh = game::browse, canJoin = !game.busy && game.selectedTrackCount > 0)
                     else -> HomeScreen(game.name, game::changeName, { game.enterRoom(false) }, game::browse,
-                        heading = "Gra ze znajomymi", canEnter = game.canEnterRoom,
+                        heading = "Gra ze znajomymi", canEnter = !game.busy && game.selectedTrackCount > 0,
                         settings = { OnlineSettings(game) },
                         extraActions = {
-                            if (game.account.profile?.verifiedStatsFmSource == null) {
-                                Text("Aby wejść do pokoju, zaloguj się i wybierz muzykę.", color = Ink.Muted)
-                                ConnectAction(game)
-                            }
                             game.importMessage?.let {
                                 Text(it)
                                 TextButton(onClick = game::importTopTracks) { Text("Ponów import") }
@@ -105,84 +101,55 @@ fun OnlineScreens(game: OnlineGame, onAbout: () -> Unit) {
 }
 
 @Composable
-private fun ImportGate(game: OnlineGame, onAbout: () -> Unit) {
-    val signedIn = game.account.profile?.token != null
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+private fun SpotifyGate(game: OnlineGame, onAbout: () -> Unit) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Text("TunePrint", style = MaterialTheme.typography.headlineLarge)
-        when {
-            game.awaitingConnect -> {
-                Text("Dokończ logowanie w przeglądarce, a potem wróć do TunePrint.", textAlign = TextAlign.Center)
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-                TextButton(onClick = game::cancelVerifiedConnect) { Text("Anuluj połączenie") }
-            }
-            !signedIn -> {
-                Text("Zaloguj się do TunePrint", style = MaterialTheme.typography.titleLarge)
-                ConnectAction(game)
-            }
-            game.preparing || game.importing -> {
-                Text(if (game.preparing) "Apple Music · ${game.importPeriod.label}" else "Pobieranie rankingu muzycznego")
-                if (game.preparing) {
-                    val progress = game.progress
-                    LinearProgressIndicator(progress = { progress.checked.toFloat() / progress.total.coerceAtLeast(1) },
-                        modifier = Modifier.fillMaxWidth())
-                    Text("Sprawdzone w tej partii: ${progress.checked} z ${progress.total}\nFragmenty z tego okresu: ${progress.found}/50",
-                        modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-                } else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text("Możesz przełączyć aplikację.", color = Ink.Muted)
-                TextButton(onClick = game::cancelImport) { Text("Anuluj import") }
-            }
-            game.account.profile?.verifiedStatsFmSource != null -> {
-                Text("Twoje utwory", style = MaterialTheme.typography.titleLarge)
-                Button(onClick = game::importTopTracks) { Text("Odśwież utwory") }
-                AccountButton(game)
-            }
-            else -> {
-                Text("Aby zagrać, zaloguj się i wybierz muzykę.", color = Ink.Muted)
-                ConnectAction(game)
-                AccountButton(game)
-            }
+        androidx.compose.foundation.Image(painterResource(R.drawable.spotify_logo), "Spotify")
+        Text("Twoje najczęściej słuchane utwory", style = MaterialTheme.typography.titleLarge)
+        val status = when {
+            game.preparing -> "Apple Music · ${game.importPeriod.label}. Możesz przełączyć aplikację."
+            game.importing -> "Dokończ logowanie w przeglądarce, a następnie wróć do TunePrint."
+            else -> game.importMessage ?: "Połącz konto Spotify, żeby przygotować utwory do gry."
         }
-        game.importMessage?.let { Text(it, textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        Text(status, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        if (game.preparing || game.importing) {
+            if (game.preparing) {
+                val progress = game.progress
+                LinearProgressIndicator(progress = { progress.checked.toFloat() / progress.total.coerceAtLeast(1) },
+                    modifier = Modifier.fillMaxWidth())
+                Text(
+                    "Sprawdzone w tej partii: ${progress.checked} z ${progress.total}\nFragmenty z tego okresu: ${progress.found}/50",
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = TextAlign.Center,
+                )
+            } else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            if (game.importing) TextButton(onClick = game::cancelImport) { Text("Anuluj logowanie") }
+        } else {
+            OutlinedButton(onClick = game::importTopTracks) { Text(if (game.account.profile != null) "Wczytaj utwory ponownie" else "Zaloguj się przez Spotify") }
+            if (game.account.profile != null || game.account.message != null) AccountButton(game)
+        }
         TextButton(onClick = onAbout) { Text("O aplikacji") }
     }
 }
 
 @Composable
-private fun ConnectAction(game: OnlineGame, onStart: () -> Unit = {}) {
-    val context = LocalContext.current
-    when (game.connectAvailable) {
-        true -> Button(enabled = !game.signingIn, onClick = {
-            onStart()
-            game.startVerifiedConnect { url ->
-                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
-            }
-        }, modifier = Modifier.fillMaxWidth()) { Text("Kontynuuj z Google lub Discordem") }
-        false -> {
-            Text("Logowanie do TunePrint jest teraz niedostępne.", color = Ink.Muted)
-            TextButton(onClick = game::refreshConnectAvailability) { Text("Sprawdź ponownie") }
-        }
-        null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-    }
-}
-
-@Composable
 private fun OnlineSettings(game: OnlineGame) {
-    var showCatalog by rememberSaveable { mutableStateOf(false) }
+    var showSpotify by rememberSaveable { mutableStateOf(false) }
     var filter by rememberSaveable { mutableStateOf<RankingPeriod?>(null) }
     val context = LocalContext.current
-    OutlinedButton(onClick = { showCatalog = true }, enabled = !game.busy, modifier = Modifier.fillMaxWidth()) {
+    OutlinedButton(onClick = { showSpotify = true }, enabled = !game.busy, modifier = Modifier.fillMaxWidth()) {
         Text("Twoje utwory do gry · ${game.selectedTrackCount} z ${game.catalog.size}")
     }
-    if (showCatalog) Dialog(onDismissRequest = { showCatalog = false },
+    if (showSpotify) Dialog(onDismissRequest = { showSpotify = false },
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(max = 700.dp).fillMaxHeight(.94f),
             shape = RoundedCornerShape(24.dp), color = Ink.Surface) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Biblioteka muzyczna", style = MaterialTheme.typography.titleMedium)
+                    Image(painterResource(R.drawable.spotify_logo), "Spotify")
                     Text("Wybrane: ${game.selectedTrackCount} z ${game.catalog.size}", color = Ink.Muted,
                         style = MaterialTheme.typography.labelLarge)
                 }
@@ -213,7 +180,7 @@ private fun OnlineSettings(game: OnlineGame) {
                                 Text(track.artists.joinToString(", "), color = Ink.Muted, style = MaterialTheme.typography.bodySmall)
                                 Text(track.periods.joinToString(" · ") { it.catalogLabel() },
                                     color = Ink.Muted, style = MaterialTheme.typography.labelSmall)
-                                if (spotifyTrackId.matches(track.id)) TextButton(onClick = {
+                                TextButton(onClick = {
                                     val link = android.net.Uri.parse("https://open.spotify.com/track").buildUpon()
                                         .appendPath(track.id).build()
                                     try {
@@ -234,7 +201,7 @@ private fun OnlineSettings(game: OnlineGame) {
                         }
                     }
                 }
-                TextButton(onClick = { showCatalog = false }, modifier = Modifier.align(Alignment.End)) { Text("Gotowe", color = Ink.Highlight) }
+                TextButton(onClick = { showSpotify = false }, modifier = Modifier.align(Alignment.End)) { Text("Gotowe", color = Ink.Highlight) }
             }
         }
     }
@@ -299,15 +266,8 @@ private fun AccountButton(game: OnlineGame) {
                     Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                     if (account.canRetry) TextButton(onClick = { account.refresh() }, enabled = !account.loading) { Text("Odśwież") }
                 }
-                if (profile != null) {
-                    game.source.takeIf { it.isNotBlank() }?.let { Text("Źródło muzyki: $it", color = Ink.Muted) }
-                    if (profile.verifiedStatsFmSource == null) ConnectAction(game) { open = false }
-                    else OutlinedButton(onClick = { open = false; game.importTopTracks() }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Odśwież utwory")
-                    }
-                }
                 OutlinedButton(onClick = { open = false; game.switchAccount() }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Wyloguj z TunePrint")
+                    Text("Zmień konto Spotify")
                 }
             }
         },

@@ -51,6 +51,8 @@ android {
     compileSdk = 36
 
     defaultConfig {
+        val spotifyClientId = rootProject.extra["tuneprintSpotifyClientId"] as String
+        resValue("string", "spotify_client_id", spotifyClientId)
         applicationId = "pl.tuneprint"
         minSdk = 24
         targetSdk = 36
@@ -63,3 +65,5 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(":checkPlayerConfiguration") }

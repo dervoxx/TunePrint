@@ -71,7 +71,7 @@ internal class GameServer(
         require(name.length in 1..20 && name.none(Char::isISOControl)) { "Podaj nazwę od 1 do 20 znaków." }
         val keys = cmd.catalogKeys?.toSet() ?: catalog.keys
         require(keys.isNotEmpty() && catalog.keys.containsAll(keys)) { "Do gry potrzeba utworów Spotify z dostępnym fragmentem Apple." }
-        val account = requireNotNull(cmd.accountToken?.let(accounts::verifiedAccountId)) { "Zaloguj się ponownie do TunePrint." }
+        val account = requireNotNull(cmd.accountToken?.let(accounts::identify)) { "Zaloguj się ponownie przez Spotify." }
         val seat = Seat(name, keys.map(catalog::getValue), peer, account)
         val room = if (cmd.type == "create") {
             require(rooms.size < 128) { "Osiągnięto limit pokoi." }

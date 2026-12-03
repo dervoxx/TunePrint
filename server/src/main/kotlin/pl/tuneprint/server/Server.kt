@@ -67,8 +67,6 @@ internal fun Application.gameServer(games: GameServer = GameServer(), apple: App
     }
     routing {
         accountRoutes(games.accounts)
-        statsFmRoutes(games.accounts)
-        statsFmConnectRoutes(games.accounts)
         staticResources("/", "web")
         get("/.well-known/assetlinks.json") {
             call.respondText(
@@ -117,8 +115,8 @@ internal fun Application.gameServer(games: GameServer = GameServer(), apple: App
                         peer.error("Niepoprawna wiadomość JSON.")
                         continue
                     }
-                    if (command.type in setOf("create", "join") && command.accountToken?.let(games.accounts::verifiedAccountId) == null) {
-                        peer.error("Zaloguj się ponownie do TunePrint.")
+                    if (command.type in setOf("create", "join") && command.accountToken?.let(games.accounts::identify) == null) {
+                        peer.error("Zaloguj się ponownie przez Spotify.")
                         continue
                     }
                     if (command.type == "import" || command.tracks != null) {

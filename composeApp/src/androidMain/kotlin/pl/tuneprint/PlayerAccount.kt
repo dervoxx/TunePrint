@@ -17,6 +17,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import pl.tuneprint.net.AccountProfile
 
 internal class PlayerAccount(directory: File, private val client: OkHttpClient, private val scope: CoroutineScope) {
@@ -32,20 +33,20 @@ internal class PlayerAccount(directory: File, private val client: OkHttpClient, 
         private set
     val canRetry get() = profile?.token != null
 
-    private suspend fun fetch(token: String): AccountProfile = withContext(Dispatchers.IO) {
-        val request = Request.Builder().header("Authorization", "Bearer $token")
-            .url("https://tuneprint.mliczek.com/api/account").build()
+    suspend fun authorize(access: String): AccountProfile = fetch(access, true).also {
+        if (it.token.isNullOrBlank()) throw IOException("Brak sesji konta.")
+    }
+
+    private suspend fun fetch(token: String, login: Boolean): AccountProfile = withContext(Dispatchers.IO) {
+        val base = "https://tuneprint.mliczek.com/api/account"
+        val request = Request.Builder().header("Authorization", "Bearer $token").apply {
+            if (login) url("$base/login").post(ByteArray(0).toRequestBody()) else url(base)
+        }.build()
         client.newCall(request).execute().use { response ->
             if (response.code == 401) throw ExpiredAccount()
             if (!response.isSuccessful) throw IOException()
             json.decodeFromString(AccountProfile.serializer(), response.body?.string().orEmpty())
         }
-    }
-
-    fun clear() {
-        file.delete()
-        profile = null
-        message = null
     }
 
     fun store(account: AccountProfile) {
@@ -67,7 +68,7 @@ internal class PlayerAccount(directory: File, private val client: OkHttpClient, 
         loading = true
         scope.launch {
             try {
-                val updated = fetch(token)
+                val updated = fetch(token, false)
                 if (profile?.token == token) store(updated.copy(token = token))
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -75,7 +76,7 @@ internal class PlayerAccount(directory: File, private val client: OkHttpClient, 
                 if (profile?.token == token) {
                     profile = null
                     file.delete()
-                    message = "Sesja konta wygasła. Zaloguj się ponownie do TunePrint."
+                    message = "Sesja konta wygasła. Zaloguj się ponownie przez Spotify."
                 }
             } catch (_: IOException) {
                 if (profile?.token == token) message = "Nie udało się połączyć z kontem. Spróbuj ponownie."

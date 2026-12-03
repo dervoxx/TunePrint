@@ -1,6 +1,7 @@
 package pl.tuneprint
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -13,12 +14,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (returnToWeb(intent)) {
+            finish()
+            return
+        }
+        intent.dataString?.let(SpotifyCallback::receive)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         online = ViewModelProvider(this)[OnlineGame::class.java]
-        handleLink(intent)
         setContent {
             OnlineScreens(online) {
                 startActivity(Intent(this, AboutActivity::class.java))
@@ -28,13 +33,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleLink(intent)
+        if (!returnToWeb(intent)) intent.dataString?.let(SpotifyCallback::receive)
     }
 
-    private fun handleLink(intent: Intent) {
-        if (intent.action != Intent.ACTION_VIEW) return
-        online.receiveConnectReturn(intent.dataString)
-        setIntent(Intent(this, MainActivity::class.java))
+    private fun returnToWeb(intent: Intent): Boolean {
+        val link = intent.data ?: return false
+        if (link.scheme != "https" || link.host != "tuneprint.mliczek.com" || link.path != "/spotify/callback" ||
+            link.getQueryParameter("state")?.startsWith("web-") != true) return false
+        val web = Uri.parse("https://tuneprint.mliczek.com/").buildUpon().encodedFragment(link.encodedQuery).build()
+        startActivity(Intent(Intent.ACTION_VIEW, web))
+        return true
     }
 
     override fun onResume() {

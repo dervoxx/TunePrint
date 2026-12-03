@@ -4,10 +4,10 @@ import kotlinx.serialization.Serializable
 import java.net.URI
 
 @Serializable
-enum class RankingPeriod(val statsRange: String, val label: String) {
-    LONG("lifetime", "Długi okres"),
-    MEDIUM("months", "Ostatnie 6 miesięcy"),
-    SHORT("weeks", "Ostatni miesiąc"),
+enum class RankingPeriod(val spotify: String, val label: String) {
+    LONG("long_term", "All-time (ranking Spotify)"),
+    MEDIUM("medium_term", "Ostatnie 6 miesięcy"),
+    SHORT("short_term", "Ostatni miesiąc"),
 }
 
 @Serializable
@@ -45,8 +45,7 @@ data class ClientCommand(
 data class GameStats(val games: Int = 0, val wins: Int = 0, val guessed: Int = 0, val rounds: Int = 0)
 
 @Serializable
-data class AccountProfile(val name: String, val imageUrl: String?, val stats: GameStats, val token: String? = null,
-                         val accountId: String? = null, val verifiedStatsFmSource: String? = null)
+data class AccountProfile(val name: String, val imageUrl: String?, val stats: GameStats, val token: String? = null, val accountId: String? = null)
 
 @Serializable
 data class CatalogProgress(val checked: Int, val total: Int, val found: Int)

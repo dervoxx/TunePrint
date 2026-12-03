@@ -5,7 +5,7 @@ import java.net.URI
 
 @Serializable
 enum class RankingPeriod(val statsRange: String, val label: String) {
-    LONG("lifetime", "Długi okres (stats.fm)"),
+    LONG("lifetime", "Długi okres"),
     MEDIUM("months", "Ostatnie 6 miesięcy"),
     SHORT("weeks", "Ostatni miesiąc"),
 }

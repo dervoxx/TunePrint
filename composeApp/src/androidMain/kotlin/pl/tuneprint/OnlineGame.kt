@@ -292,7 +292,7 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
         importJob = viewModelScope.launch {
             try {
                 val imported = StatsFmTopTracks(client).importTracks(target, credential, ::matchPage, { importMessage = it }, cachedPages)
-                if (imported.isEmpty()) throw MusicImportException("W rankingach stats.fm nie znaleziono nagrań z fragmentem w Apple Music.")
+                if (imported.isEmpty()) throw MusicImportException("W rankingach nie znaleziono nagrań z fragmentem w Apple Music.")
                 if (account.profile?.token != credential) return@launch
                 if (target != source) {
                     excludedTracks = emptySet()
@@ -309,7 +309,7 @@ class OnlineGame(application: Application, private val saved: SavedStateHandle) 
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: java.io.IOException) {
-                importMessage = if (error is MusicImportException) error.message else "Nie udało się pobrać rankingu stats.fm. Sprawdź połączenie."
+                importMessage = if (error is MusicImportException) error.message else "Nie udało się pobrać rankingu muzycznego. Sprawdź połączenie."
             } catch (_: Exception) {
                 importMessage = "Import nie powiódł się. Sprawdź połączenie i spróbuj ponownie."
             } finally {

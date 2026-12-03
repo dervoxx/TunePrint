@@ -112,7 +112,7 @@ function accountBody(){
         ['device-gamepad-2','Gry',stats.games],['trophy','Wygrane',stats.wins],['check','Odgadnięte',stats.guessed],
         ['list-numbers','Rundy',stats.rounds],['target','Trafność',hitPercent+'%']
     ].map(([symbol,label,value])=>`<div><dt>${icon(symbol)}${label}</dt><dd>${safe(value ?? 0)}</dd></div>`).join('')}</dl>
-        <div class="account-actions">${account.verifiedStatsFmSource?btn('reload-verified','Odśwież utwory ze stats.fm'):''}${btn('signout','Wyloguj się')}</div>`;
+        <div class="account-actions">${account.verifiedStatsFmSource?btn('reload-verified','Odśwież utwory'):''}${btn('signout','Wyloguj się')}</div>`;
 }
 function accountPanel(){
     return `<button id="open-account" data-open-dialog="profile-modal" aria-haspopup="dialog" class="home-card account-panel">${accountIdentity()}${icon('chevron-right')}</button>
@@ -487,8 +487,8 @@ function brandPanel(home = false) {
 }
 function statsfmButton(){
     if(canConnect===null)return '<p role="status">Sprawdzanie dostępności logowania…</p>';
-    if(!canConnect)return '<p role="status">Logowanie przez stats.fm jest chwilowo niedostępne.</p>';
-    return btn('verified-connect','Zaloguj przez stats.fm',true);
+    if(!canConnect)return '<p role="status">Logowanie do TunePrint jest chwilowo niedostępne.</p>';
+    return btn('verified-connect','Kontynuuj z Google lub Discordem',true);
 }
 function render(){
     syncSettings();
@@ -498,21 +498,21 @@ function render(){
     if(connection.pending || importing || !account?.token || !tracks.length){
         let content;
         if(connection.pending){
-            content=`<h2>Logowanie przez stats.fm</h2><p>Dokończ logowanie na otwartej stronie, a potem wróć do TunePrint.</p>
+            content=`<h2>Logowanie do TunePrint</h2><p>Dokończ logowanie na otwartej stronie, a potem wróć do TunePrint.</p>
                 ${btn('cancel-connect','Anuluj połączenie')}`;
         }else if(importing){
             const {period,before=0,total,checked=0,found=0}=importing;
-            content=`<h2>Import utworów</h2><p>${safe(periods[period] || 'Rankingi stats.fm')}</p>
+            content=`<h2>Import utworów</h2><p>${safe(periods[period] || 'Rankingi')}</p>
                 <progress aria-label="Postęp sprawdzania fragmentów" ${total?`max="${total}" value="${checked}"`:''}></progress>
-                <p>${total?`Apple Music · sprawdzono ${checked} z ${total}`:'Pobieranie rankingu stats.fm…'}<br>
+                <p>${total?`Apple Music · sprawdzono ${checked} z ${total}`:'Pobieranie rankingu muzycznego…'}<br>
                     Fragmenty z tego okresu: ${Math.min(50,before+found)}/50</p>`;
         }else if(!account?.token){
             content=`<h2>Zaloguj się do TunePrint</h2>${statsfmButton()}`;
         }else if(account.verifiedStatsFmSource){
-            content=`<h2>Twoje utwory ze stats.fm</h2><p>Połączony profil: ${safe(account.verifiedStatsFmSource)}</p>
+            content=`<h2>Twoje utwory</h2><p>Źródło muzyki: ${safe(account.verifiedStatsFmSource)}</p>
                 ${btn('reload-verified','Wczytaj utwory ponownie',true)}${btn('signout','Wyloguj się')}`;
         }else{
-            content=`<h2>Połącz profil muzyczny</h2><p>Zaloguj się przez stats.fm, aby wczytać swoje utwory.</p>
+            content=`<h2>Połącz profil muzyczny</h2><p>Zaloguj się i wybierz muzykę, aby wczytać swoje utwory.</p>
                 ${statsfmButton()}${btn('signout','Wyloguj się')}`;
         }
         view.innerHTML=`<div class="gate">${brandPanel()}<section class="gate-content">${content}</section></div>`;
@@ -534,7 +534,7 @@ function render(){
             <strong class="library-total" data-count aria-live="polite"></strong>
             <span class="library-sample">${tracks.slice(0,3).map(t=>safe(t.title)).join(' · ')}</span></button>
         <dialog id="library-modal" class="game-dialog" aria-labelledby="library-title">${dialogHead('library-title','Twoje utwory do gry')}
-        <div class="catalog"><div class="catalog-caption"><span>${source?safe('stats.fm · '+source):'Biblioteka'}</span><span>Wybrane <strong data-count></strong></span></div>
+        <div class="catalog"><div class="catalog-caption"><span>${source?safe(source==='Spotify'?'Spotify':'stats.fm · '+source):'Biblioteka'}</span><span>Wybrane <strong data-count></strong></span></div>
         <div class="period-filters" role="group" aria-label="Pokaż utwory z okresu">${Object.entries(filterNames).map(([p,label])=>`<button type="button" data-period="${p}" aria-pressed="${libraryPeriod===p}">${label}</button>`).join('')}</div>
         <div class="catalog-list"><p id="filter-empty" hidden>Brak utworów w tym okresie.</p>
         ${tracks.map(t=>`<div class="selection-tile track" data-periods="${safe(t.periods.join(' '))}"><label class="tile-toggle">

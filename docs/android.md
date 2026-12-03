@@ -29,7 +29,7 @@ a aktywność i manifest Androida w `composeApp/src/androidMain/`.
 
 ## Gra
 
-1. Wybierz logowanie przez stats.fm i zatwierdź połączenie na profilu z połączonym Spotify.
+1. [Zaloguj się przez Google lub Discord i wybierz źródło muzyki](statsfm.md).
 2. Poczekaj, aż gra dobierze nagrania do Twoich najczęściej słuchanych utworów.
    Wpisz nick, utwórz pokój albo dołącz przez kod lub listę.
 3. Gospodarz może rozpocząć grę, gdy w pokoju są co najmniej trzy osoby.
@@ -42,8 +42,8 @@ Aplikacja łączy się z `wss://tuneprint.mliczek.com/game`. Testy aplikacji uru
 Na Windows test `python tools/mixed_e2e.py` rozgrywa mecz na uruchomionym
 emulatorze Androida i w dwóch sesjach Chrome. Wymaga Python Playwright,
 lokalnego SDK Androida i pobranych zależności Gradle. Używa oddzielnego
-pakietu Androida, lokalnego serwera oraz trzech profili fikcyjnego dostawcy OAuth.
-Dostawca sprawdza PKCE S256 i zwraca identyfikator połączonego Spotify.
-Runner odbiera przekierowanie i przekazuje link powrotny do pakietu testowego przez ADB.
+pakietu Androida, lokalnego serwera oraz trzech testowych profili stats.fm.
+Runner sprawdza logowanie Google i Discord oraz import ze Spotify i stats.fm na lokalnych atrapach dostawców.
+Na emulatorze otwiera formularz w Chrome i przekazuje link powrotny do pakietu testowego przez ADB.
 Scenariusz sprawdza import trzech rankingów na gracza, podium i osobno zapisane
 statystyki. Produkcyjna obsługa Android App Links i usługa stats.fm wymagają osobnej weryfikacji.

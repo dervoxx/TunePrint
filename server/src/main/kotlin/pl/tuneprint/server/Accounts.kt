@@ -25,13 +25,14 @@ import java.util.Base64
 
 private val accountJson = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 private const val SESSION_MS = 90L * 24 * 60 * 60 * 1000
+internal data class SocialIdentity(val provider: String, val subject: String, val name: String)
 internal class Accounts(
     private val file: Path = Path.of(System.getenv("TUNEPRINT_ACCOUNTS_FILE")
         ?: Path.of(System.getProperty("user.home"), ".local", "share", "tuneprint", "accounts.json").toString()),
 ) {
     @Serializable
     private data class Entry(val profile: AccountProfile, val sessions: Map<String, Long>, val matches: Set<String> = emptySet(),
-                             val verifiedSessions: Set<String> = emptySet())
+                             val verifiedSessions: Set<String> = emptySet(), val spotifyRefresh: String? = null)
     private val random = SecureRandom()
     private var saved: Map<String, Entry>? = null
     private fun entries(): Map<String, Entry> = saved ?: (if (Files.exists(file))
@@ -62,15 +63,30 @@ internal class Accounts(
 
     @Synchronized
     fun loginVerifiedStatsFm(user: StatsFmIdentity): AccountProfile {
-        val id = "statsfm-" + hash(user.id)
+        return login("statsfm-" + hash(user.id), user.name, user.id, null)
+    }
+
+    @Synchronized fun loginSocial(user: SocialIdentity, source: String, refresh: String?): AccountProfile =
+        login(user.provider + "-" + hash(user.subject), user.name, source, refresh)
+
+    @Synchronized fun spotifyRefresh(token: String): String? = identify(token)?.let { entries()[it]?.spotifyRefresh }
+
+    @Synchronized fun rotateSpotifyToken(token: String, previous: String, next: String) {
+        val id = identify(token) ?: return
+        val entry = entries().getValue(id)
+        if (entry.spotifyRefresh == previous && next != previous)
+            save(entries() + (id to entry.copy(spotifyRefresh = next)))
+    }
+
+    private fun login(id: String, name: String, source: String, refresh: String?): AccountProfile {
         val old = entries()[id]
-        val profile = AccountProfile(user.name, null, old?.profile?.stats ?: GameStats(), accountId = id, verifiedStatsFmSource = user.id)
+        val profile = AccountProfile(name, null, old?.profile?.stats ?: GameStats(), accountId = id, verifiedStatsFmSource = source)
         val now = System.currentTimeMillis()
         val token = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(32).also(random::nextBytes))
         val sessions = old?.sessions.orEmpty().filterValues { it > now }.entries.sortedByDescending { it.value }
             .take(15).associate { it.toPair() } + (hash(token) to now + SESSION_MS)
         val verified = old?.verifiedSessions.orEmpty().intersect(sessions.keys) + hash(token)
-        save(entries() + (id to Entry(profile, sessions, old?.matches.orEmpty(), verified)))
+        save(entries() + (id to Entry(profile, sessions, old?.matches.orEmpty(), verified, refresh)))
         return profile.copy(token = token)
     }
 

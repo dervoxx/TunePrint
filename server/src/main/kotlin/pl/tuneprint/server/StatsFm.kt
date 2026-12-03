@@ -4,6 +4,7 @@ import io.ktor.http.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
@@ -48,6 +49,8 @@ internal fun statsPage(body: String, period: RankingPeriod, offset: Int): StatsP
 }
 
 internal fun Route.statsFmRoutes(accounts: Accounts) {
+    val spotify = loginProviders()["spotify"]
+    val spotifyLocks = Array(32) { kotlinx.coroutines.sync.Mutex() }
     get("/api/statsfm/tracks") {
         val auth = call.request.headers[HttpHeaders.Authorization].orEmpty()
         val profile = auth.takeIf { it.startsWith("Bearer ") }?.removePrefix("Bearer ")?.let(accounts::profile)
@@ -65,6 +68,40 @@ internal fun Route.statsFmRoutes(accounts: Accounts) {
         }
         if (profile.verifiedStatsFmSource != user) {
             call.respondText("To konto jest połączone z innym profilem stats.fm.", status = HttpStatusCode.Forbidden)
+            return@get
+        }
+        val token = auth.removePrefix("Bearer ")
+        if (user == "Spotify" && accounts.spotifyRefresh(token) != null) {
+            if (spotify == null) {
+                call.respondText("Import Spotify jest niedostępny.", status = HttpStatusCode.ServiceUnavailable)
+                return@get
+            }
+            try {
+                val page = withContext(Dispatchers.IO) {
+                    val lock = spotifyLocks[Math.floorMod(profile.accountId.hashCode(), spotifyLocks.size)]
+                    val access = lock.withLock {
+                        val refresh = accounts.spotifyRefresh(token) ?: throw IOException()
+                        fun enc(s: String) = java.net.URLEncoder.encode(s, Charsets.UTF_8)
+                        val body = "grant_type=refresh_token&client_id=" + enc(spotify.clientId) + "&refresh_token=" + enc(refresh) +
+                            (spotify.clientSecret?.let { "&client_secret=" + enc(it) } ?: "")
+                        val reply = providerRequest(URI(spotify.token), null, body)
+                        reply["refresh_token"]?.jsonPrimitive?.contentOrNull?.let { accounts.rotateSpotifyToken(token, refresh, it) }
+                        reply["access_token"]?.jsonPrimitive?.contentOrNull ?: throw IOException()
+                    }
+                    val range = period.name.lowercase() + "_term"
+                    val reply = providerRequest(URI("https://api.spotify.com/v1/me/top/tracks?time_range=$range&limit=50&offset=$offset"), "Bearer $access")
+                    val tracks = reply.getValue("items").jsonArray.mapNotNull {
+                        val track = it.jsonObject
+                        val id = track["id"]?.jsonPrimitive?.contentOrNull?.takeIf(spotifyId::matches) ?: return@mapNotNull null
+                        val artists = track.getValue("artists").jsonArray.map { a -> a.jsonObject.getValue("name").jsonPrimitive.content }
+                        ImportTrack(id, track.getValue("name").jsonPrimitive.content, artists, setOf(period))
+                    }
+                    StatsPage(tracks, if (reply["next"]?.jsonPrimitive?.contentOrNull != null) offset + 50 else null)
+                }
+                call.respondText(Json.encodeToString(page), ContentType.Application.Json)
+            } catch (_: IOException) {
+                call.respondText("Spotify odmówiło dostępu. Wybierz profil stats.fm lub połącz Spotify ponownie.", status = HttpStatusCode.BadGateway)
+            }
             return@get
         }
         val uri = URI("https://api.stats.fm/api/v1/users/$user/top/tracks?range=${period.statsRange}&limit=50&offset=$offset")

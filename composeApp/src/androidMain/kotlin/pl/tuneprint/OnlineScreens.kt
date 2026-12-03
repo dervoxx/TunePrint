@@ -71,7 +71,7 @@ fun OnlineScreens(game: OnlineGame) {
                         settings = { OnlineSettings(game) },
                         extraActions = {
                             if (game.account.profile?.verifiedStatsFmSource == null) {
-                                Text("Aby wejść do pokoju, potwierdź swój profil stats.fm.", color = Ink.Muted)
+                                Text("Aby wejść do pokoju, zaloguj się i wybierz muzykę.", color = Ink.Muted)
                                 ConnectAction(game)
                             }
                             game.importMessage?.let {
@@ -121,7 +121,7 @@ private fun ImportGate(game: OnlineGame) {
                 ConnectAction(game)
             }
             game.preparing || game.importing -> {
-                Text(if (game.preparing) "Apple Music · ${game.importPeriod.label}" else "Pobieranie rankingu ze stats.fm")
+                Text(if (game.preparing) "Apple Music · ${game.importPeriod.label}" else "Pobieranie rankingu muzycznego")
                 if (game.preparing) {
                     val progress = game.progress
                     LinearProgressIndicator(progress = { progress.checked.toFloat() / progress.total.coerceAtLeast(1) },
@@ -133,12 +133,12 @@ private fun ImportGate(game: OnlineGame) {
                 TextButton(onClick = game::cancelImport) { Text("Anuluj import") }
             }
             game.account.profile?.verifiedStatsFmSource != null -> {
-                Text("Twoje utwory ze stats.fm", style = MaterialTheme.typography.titleLarge)
-                Button(onClick = game::importTopTracks) { Text("Odśwież utwory ze stats.fm") }
+                Text("Twoje utwory", style = MaterialTheme.typography.titleLarge)
+                Button(onClick = game::importTopTracks) { Text("Odśwież utwory") }
                 AccountButton(game)
             }
             else -> {
-                Text("Aby zagrać, potwierdź swój profil stats.fm.", color = Ink.Muted)
+                Text("Aby zagrać, zaloguj się i wybierz muzykę.", color = Ink.Muted)
                 ConnectAction(game)
                 AccountButton(game)
             }
@@ -156,9 +156,9 @@ private fun ConnectAction(game: OnlineGame, onStart: () -> Unit = {}) {
             game.startVerifiedConnect { url ->
                 context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
             }
-        }, modifier = Modifier.fillMaxWidth()) { Text("Połącz ze stats.fm") }
+        }, modifier = Modifier.fillMaxWidth()) { Text("Kontynuuj z Google lub Discordem") }
         false -> {
-            Text("Zweryfikowane logowanie przez stats.fm jest teraz niedostępne.", color = Ink.Muted)
+            Text("Logowanie do TunePrint jest teraz niedostępne.", color = Ink.Muted)
             TextButton(onClick = game::refreshConnectAvailability) { Text("Sprawdź ponownie") }
         }
         null -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -180,7 +180,7 @@ private fun OnlineSettings(game: OnlineGame) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("stats.fm", style = MaterialTheme.typography.titleMedium)
+                    Text("Biblioteka muzyczna", style = MaterialTheme.typography.titleMedium)
                     Text("Wybrane: ${game.selectedTrackCount} z ${game.catalog.size}", color = Ink.Muted,
                         style = MaterialTheme.typography.labelLarge)
                 }
@@ -298,10 +298,10 @@ private fun AccountButton(game: OnlineGame) {
                     if (account.canRetry) TextButton(onClick = { account.refresh() }, enabled = !account.loading) { Text("Odśwież") }
                 }
                 if (profile != null) {
-                    game.source.takeIf { it.isNotBlank() }?.let { Text("Profil stats.fm: $it", color = Ink.Muted) }
+                    game.source.takeIf { it.isNotBlank() }?.let { Text("Źródło muzyki: $it", color = Ink.Muted) }
                     if (profile.verifiedStatsFmSource == null) ConnectAction(game) { open = false }
                     else OutlinedButton(onClick = { open = false; game.importTopTracks() }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Odśwież utwory ze stats.fm")
+                        Text("Odśwież utwory")
                     }
                 }
                 OutlinedButton(onClick = { open = false; game.switchAccount() }, modifier = Modifier.fillMaxWidth()) {

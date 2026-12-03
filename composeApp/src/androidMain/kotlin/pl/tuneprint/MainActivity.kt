@@ -19,7 +19,11 @@ class MainActivity : ComponentActivity() {
         )
         online = ViewModelProvider(this)[OnlineGame::class.java]
         handleLink(intent)
-        setContent { OnlineScreens(online) }
+        setContent {
+            OnlineScreens(online) {
+                startActivity(Intent(this, AboutActivity::class.java))
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -15,7 +15,7 @@
         row-gap: 20px;
     }
     #view:has(.home-brand) {
-        grid-template-areas: "brand library" "nick profile" "actions .";
+        grid-template-areas: "brand library" "nick profile" "actions about";
         grid-template-rows: auto auto auto;
     }
     .home-brand {
@@ -36,6 +36,7 @@
     .home-nick { grid-area: nick; }
     .home-actions { grid-area: actions; grid-template-columns: repeat(2, minmax(0,1fr)); }
     .home-actions button { min-height: 52px; }
+    #view:has(.home-brand) > #open-about { grid-area: about; justify-self: start; align-self: center; }
     .home-library, .room-directory, .join-entry, .lobby-roster, .lobby-info {
         background: var(--surface);
         border: 1px solid var(--raised);

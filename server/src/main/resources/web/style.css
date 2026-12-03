@@ -188,7 +188,7 @@ body[data-screen="FINISHED"] .track-card { background: transparent; }
   .wave { background: radial-gradient(circle, currentColor 1.5px, transparent 2px) left center / calc(100% / 24) 4px repeat-x; }
 }
 
-.gate-content > :is(#auth-mode, #cancel-source, #signout) {
+.gate-content > :is(#auth-mode, #cancel-source, #signout, #open-about) {
     color: var(--highlight); background: transparent; border: 1px solid var(--muted);
 }
-.gate-content > :is(#auth-mode, #cancel-source, #signout):hover { background: var(--raised); }
+.gate-content > :is(#auth-mode, #cancel-source, #signout, #open-about):hover { background: var(--raised); }

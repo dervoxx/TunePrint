@@ -5,6 +5,7 @@ import {RoundAudio} from './round-audio.js?v=__WEB_VERSION__';
 const view = document.querySelector('#view');
 const notice = document.querySelector('#notice');
 const unmute = document.querySelector('#unmute');
+const aboutButton = '<button id="open-about" data-open-dialog="about-dialog" aria-haspopup="dialog">O aplikacji</button>';
 const modes = {OWNERS:'Czyj to utwór?',TITLE:'Jaki to tytuł?',ARTIST:'Kto wykonuje ten utwór?'};
 const safe = value => String(value ?? '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 function icon(name){
@@ -515,7 +516,7 @@ function render(){
             content=`<h2>Połącz profil muzyczny</h2><p>Zaloguj się i wybierz muzykę, aby wczytać swoje utwory.</p>
                 ${statsfmButton()}${btn('signout','Wyloguj się')}`;
         }
-        view.innerHTML=`<div class="gate">${brandPanel()}<section class="gate-content">${content}</section></div>`;
+        view.innerHTML=`<div class="gate">${brandPanel()}<section class="gate-content">${content}${aboutButton}</section></div>`;
         return;
     }
     if(rooms!==null){
@@ -542,7 +543,7 @@ function render(){
             <span class="track-meta"><strong>${safe(t.title)}</strong><span>${safe(t.artists.join(', '))}</span><small>${t.periods.map(p=>safe(filterNames[p])).join(' · ')}</small></span>
             ${tileCheck}</label>${/^[A-Za-z0-9]{22}$/.test(t.id)?`<a class="spotify-link" aria-label="Otwórz w Spotify: ${safe(t.title)} — ${safe(t.artists.join(', '))}" target="_blank" rel="noopener noreferrer" href="https://open.spotify.com/track/${t.id}">Otwórz w Spotify ${icon('external-link')}</a>`:''}</div>`).join('')}</div></div></dialog>
         <div class="actions home-actions">${btn('create','Utwórz pokój',true,!canEnter())}${btn('list','Dołącz do pokoju',false,!canEnter())}</div>
-        ${!account.verifiedStatsFmSource?statsfmButton():''}${retryCheckpoint&&account.verifiedStatsFmSource?btn('retry-import','Ponów import'):''}${accountPanel()}`;
+        ${!account.verifiedStatsFmSource?statsfmButton():''}${retryCheckpoint&&account.verifiedStatsFmSource?btn('retry-import','Ponów import'):''}${accountPanel()}${aboutButton}`;
     refreshLibrary();
 }
 function renderRoom(){

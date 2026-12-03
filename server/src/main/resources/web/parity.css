@@ -47,6 +47,7 @@ html:has(dialog[open]) { overflow: hidden; }
 .dialog-head h2 { margin: 0; font-size: clamp(20px,3vw,26px); }
 .icon-button { flex: none; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; }
 .dialog-body { min-height: 0; padding: 18px 20px; overflow-y: auto; overscroll-behavior: contain; }
+#about-dialog .dialog-body { display: grid; gap: 12px; }
 #library-modal { height: min(690px,calc(100dvh - 28px)); }
 .game-dialog .catalog { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 10px; max-height: none; overflow: hidden; border-radius: 0; padding: 14px 16px 8px; }
 .catalog-caption { justify-content: space-between; color: var(--muted); font-size: 14px; }

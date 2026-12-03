@@ -49,7 +49,7 @@ private val spotifyTrackId = Regex("[a-zA-Z0-9]{22}")
 private val modes = mapOf("OWNERS" to "Właściciele", "TITLE" to "Tytuł", "ARTIST" to "Wykonawca")
 
 @Composable
-fun OnlineScreens(game: OnlineGame) {
+fun OnlineScreens(game: OnlineGame, onAbout: () -> Unit) {
     val room = game.state
     var confirmLeave by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = room != null || game.playerId != null || game.browsing || (game.busy && !game.preparing)) {
@@ -61,7 +61,7 @@ fun OnlineScreens(game: OnlineGame) {
                 when {
                     room != null -> OnlineRoom(room, game) { confirmLeave = true }
                     game.playerId != null -> TextButton(onClick = { confirmLeave = true }) { Text("Opuść pokój") }
-                    game.awaitingConnect || game.importing || game.preparing || game.account.profile?.token == null || game.catalog.isEmpty() -> ImportGate(game)
+                    game.awaitingConnect || game.importing || game.preparing || game.account.profile?.token == null || game.catalog.isEmpty() -> ImportGate(game, onAbout)
                     game.browsing -> JoinRoomScreen(game.code, game::changeCode, { game.enterRoom(true) }, game::leave,
                         rooms = game.rooms.map { UiRoom(it.code, it.hostName, it.roundCount) },
                         onSelectRoom = { if (!game.busy) { game.changeCode(it); game.enterRoom(true) } },
@@ -79,6 +79,7 @@ fun OnlineScreens(game: OnlineGame) {
                                 TextButton(onClick = game::importTopTracks) { Text("Ponów import") }
                             }
                             AccountButton(game)
+                            TextButton(onClick = onAbout) { Text("O aplikacji") }
                         })
                 }
                 val status = game.message?.takeUnless { game.browsing && !game.busy } ?: game.audioError
@@ -104,7 +105,7 @@ fun OnlineScreens(game: OnlineGame) {
 }
 
 @Composable
-private fun ImportGate(game: OnlineGame) {
+private fun ImportGate(game: OnlineGame, onAbout: () -> Unit) {
     val signedIn = game.account.profile?.token != null
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
@@ -144,6 +145,7 @@ private fun ImportGate(game: OnlineGame) {
             }
         }
         game.importMessage?.let { Text(it, textAlign = TextAlign.Center, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+        TextButton(onClick = onAbout) { Text("O aplikacji") }
     }
 }
 
